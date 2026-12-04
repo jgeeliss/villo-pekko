@@ -12,10 +12,12 @@ public final class Station {
 
     private final String id;
     private final String name;
+    private final double latitude;
+    private final double longitude;
     private final int capacity;
     private int bikes;
 
-    public Station(String id, String name, int capacity, int bikes) {
+    public Station(String id, String name, double latitude, double longitude, int capacity, int bikes) {
         if (capacity <= 0) {
             throw new IllegalArgumentException("capacity must be positive");
         }
@@ -24,6 +26,8 @@ public final class Station {
         }
         this.id = id;
         this.name = name;
+        this.latitude = latitude;
+        this.longitude = longitude;
         this.capacity = capacity;
         this.bikes = bikes;
     }
@@ -46,6 +50,8 @@ public final class Station {
         return true;
     }
 
+    public String id() { return id; }
+    public GeoPoint location() { return new GeoPoint(latitude, longitude); }
     public int bikes() { return bikes; }
 
     @Override
