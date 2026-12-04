@@ -12,12 +12,17 @@
 
     <modules>
         <module>domain</module>
+        <module>sim-pekko</module>
     </modules>
 
     <properties>
         <maven.compiler.release>21</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 
+        <pekko.version>1.6.0</pekko.version>
+        <scala.binary.version>2.13</scala.binary.version>
+
+        <logback.version>1.5.18</logback.version>
         <junit.version>5.11.4</junit.version>
     </properties>
 
@@ -27,6 +32,21 @@
                 <groupId>be.villo</groupId>
                 <artifactId>domain</artifactId>
                 <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.pekko</groupId>
+                <artifactId>pekko-actor-typed_${scala.binary.version}</artifactId>
+                <version>${pekko.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.pekko</groupId>
+                <artifactId>pekko-actor-testkit-typed_${scala.binary.version}</artifactId>
+                <version>${pekko.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>ch.qos.logback</groupId>
+                <artifactId>logback-classic</artifactId>
+                <version>${logback.version}</version>
             </dependency>
             <dependency>
                 <groupId>org.junit.jupiter</groupId>
