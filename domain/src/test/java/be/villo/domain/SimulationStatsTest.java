@@ -24,7 +24,7 @@ class SimulationStatsTest {
      * The stats never look at which trip an outcome belongs to, so every outcome in these
      * tests can share one trip.
      */
-    private static final Trip TRIP = new Trip("a", "b");
+    private static final Trip TRIP = new Trip("c", "o", "d");
 
     /** Every kind of outcome lands in its own counter, and the counters add up to the total. */
     @Test

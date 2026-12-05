@@ -34,6 +34,8 @@ class TripScheduleTest {
                     assertTrue(schedule.get(i - 1).departure().compareTo(s.departure()) <= 0);
                 }
             }
+            // Every cyclist has their own id.
+            assertEquals(1_000, schedule.stream().map(s -> s.trip().cyclistId()).distinct().count());
         }
     }
 

@@ -65,8 +65,11 @@ public class StationActor extends AbstractBehavior<StationActor.Command> {
     public record Docked(String stationId) implements ReturnResult {}
     public record StationFull(String stationId) implements ReturnResult {}
 
-    /** The only way to see a station's bike count from outside: ask, and wait for this reply. */
-    public record StationStatus(int bikes) {}
+    /**
+     * The only way to see a station's state from outside: ask, and wait for this reply.
+     * capacity is included so the receiver can tell whether the station is full.
+     */
+    public record StationStatus(int bikes, int capacity) {}
 
     // ---- Actor state ----
 
@@ -157,9 +160,9 @@ public class StationActor extends AbstractBehavior<StationActor.Command> {
         return this;
     }
 
-    /** Reports the current bike count. Changes nothing. */
+    /** Reports the current bike count and capacity. Changes nothing. */
     private Behavior<Command> onGetStatus(GetStatus msg) {
-        msg.replyTo().tell(new StationStatus(station.bikes()));
+        msg.replyTo().tell(new StationStatus(station.bikes(), station.capacity()));
         return this;
     }
 }
