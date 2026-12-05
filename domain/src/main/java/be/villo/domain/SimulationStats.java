@@ -55,6 +55,11 @@ public final class SimulationStats {
         return List.copyOf(snapshots);
     }
 
+    /** The finished run: the summary plus all snapshots, as one immutable value. */
+    public SimulationResult result() {
+        return new SimulationResult(summary(), snapshots);
+    }
+
     /** The numbers that describe the whole run, computed from everything recorded so far. */
     public Summary summary() {
         List<Duration> sorted = rideTimes.stream().sorted().toList();

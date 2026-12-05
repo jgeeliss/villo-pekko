@@ -85,7 +85,10 @@ public final class TripSchedule {
             } while (origin.equals(destination));
 
             Duration departure = Duration.ofNanos((long) (when * departureTimeWindowNanos));
-            schedule.add(new ScheduledTrip(departure, new Trip(origin, destination)));
+            // Ids follow the drawing order, not the departure order: after sorting below,
+            // the first cyclist to leave can be any number. They only need to be unique.
+            Trip trip = new Trip("cyclist-%06d".formatted(i + 1), origin, destination);
+            schedule.add(new ScheduledTrip(departure, trip));
         }
 
         // List.sort is stable: trips with the same departure keep the order they were drawn in,

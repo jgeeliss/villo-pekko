@@ -118,7 +118,7 @@ class CyclistActorTest {
         City city = City.of(
                 new Station("o", "Origin", 50.84, 4.35, 5, 1),        // 1 bike to rent
                 new Station("d", "Destination", 50.84, 4.36, 5, 0));  // ~700 m east, empty
-        Trip trip = new Trip("o", "d");
+        Trip trip = new Trip("c1", "o", "d");
 
         TripOutcome outcome = city.ride(trip);
 
@@ -136,7 +136,7 @@ class CyclistActorTest {
         City city = City.of(
                 new Station("o", "Origin", 50.84, 4.35, 5, 0),        // no bikes
                 new Station("d", "Destination", 50.84, 4.36, 5, 0));
-        Trip trip = new Trip("o", "d");
+        Trip trip = new Trip("c2", "o", "d");
 
         assertEquals(new TripOutcome.Failed(trip, FailureReason.NO_BIKE), city.ride(trip));
         // Nothing was docked anywhere: the cyclist never rode.
@@ -154,7 +154,7 @@ class CyclistActorTest {
                 new Station("d", "Full destination", 50.84, 4.36, 2, 2),   // 2 bikes in 2 docks
                 new Station("n", "Near destination", 50.84, 4.361, 5, 0),  // right next to "d"
                 new Station("f", "Far away", 50.84, 4.40, 5, 0));          // a decoy, much farther
-        Trip trip = new Trip("o", "d");
+        Trip trip = new Trip("c3", "o", "d");
 
         TripOutcome outcome = city.ride(trip);
 
@@ -178,7 +178,7 @@ class CyclistActorTest {
         City city = City.of(
                 new Station("o", "Origin", 50.84, 4.35, 1, 1),
                 new Station("d", "Full destination", 50.84, 4.36, 1, 1));
-        Trip trip = new Trip("o", "d");
+        Trip trip = new Trip("c4", "o", "d");
 
         TripOutcome outcome = city.ride(trip);
 
