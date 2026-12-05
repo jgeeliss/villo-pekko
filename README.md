@@ -7,7 +7,7 @@ Apache Pekko actors vs. Java virtual threads.
 
 | Module      | Contents |
 |-------------|----------|
-| `domain`    | Shared rules, no concurrency, no frameworks: `Station`, `GeoPoint`, `CityMap` (distances, ride time, re-routing), `Trip`, `TripOutcome`, `TimeScale`; workload: `CityGenerator`, `Scenario`, `TripSchedule` |
+| `domain`    | Shared rules, no concurrency, no frameworks: `Station`, `GeoPoint`, `CityMap` (distances, ride time, re-routing), `Trip`, `TripOutcome`, `TimeScale`; workload: `CityGenerator`, `Scenario`, `TripSchedule`; results: `StationSnapshot`, `SimulationStats` |
 | `sim-pekko` | The simulation with Pekko Typed actors: `StationActor` (owns one station), `CyclistActor` (one trip) |
 
 ## Scenarios
