@@ -36,7 +36,7 @@ public class StationActor extends AbstractBehavior<StationActor.Command> {
      * Every message a StationActor can receive are all sealed lists, so the
      * compiler knows the full protocol and nobody can add a message type elsewhere.
      */
-    public sealed interface Command permits RentBike, ReturnBike {}
+    public sealed interface Command permits RentBike, ReturnBike, GetStatus {}
 
     /**
      * "Give me a bike." An actor cannot return a value like a method does, so the sender
@@ -48,6 +48,9 @@ public class StationActor extends AbstractBehavior<StationActor.Command> {
 
     /** "Take my bike back." The answer is a ReturnResult, sent to replyTo. */
     public record ReturnBike(ActorRef<ReturnResult> replyTo) implements Command {}
+
+    /** "How many bikes do you have?" Read-only: the answer is a StationStatus. */
+    public record GetStatus(ActorRef<StationStatus> replyTo) implements Command {}
 
     // ---- Replies the actor can give ----
     // Each request has its own sealed reply type with exactly two outcomes. The receiver can
@@ -62,10 +65,15 @@ public class StationActor extends AbstractBehavior<StationActor.Command> {
     public record Docked(String stationId) implements ReturnResult {}
     public record StationFull(String stationId) implements ReturnResult {}
 
-    // ---- Actor implementation ----
+    /** The only way to see a station's bike count from outside: ask, and wait for this reply. */
+    public record StationStatus(int bikes) {}
+
+    // ---- Actor state ----
 
     /** The actor's private state. Only this actor holds a reference to it. */
     private final Station station;
+
+    // ---- Creating the actor ----
 
     /**
      * Returns a Behavior: a recipe for the actor, not the actor itself. Nothing runs yet.
@@ -107,6 +115,8 @@ public class StationActor extends AbstractBehavior<StationActor.Command> {
         this.station = station;
     }
 
+    // ---- Handling messages ----
+
     /**
      * Called once by Pekko to learn which handler belongs to which message class.
      * Pekko then calls the matching handler for each message taken from the mailbox.
@@ -116,6 +126,7 @@ public class StationActor extends AbstractBehavior<StationActor.Command> {
         return newReceiveBuilder()
                 .onMessage(RentBike.class, this::onRentBike)
                 .onMessage(ReturnBike.class, this::onReturnBike)
+                .onMessage(GetStatus.class, this::onGetStatus)
                 .build();
     }
 
@@ -143,6 +154,12 @@ public class StationActor extends AbstractBehavior<StationActor.Command> {
         } else {
             msg.replyTo().tell(new StationFull(station.id()));
         }
+        return this;
+    }
+
+    /** Reports the current bike count. Changes nothing. */
+    private Behavior<Command> onGetStatus(GetStatus msg) {
+        msg.replyTo().tell(new StationStatus(station.bikes()));
         return this;
     }
 }
