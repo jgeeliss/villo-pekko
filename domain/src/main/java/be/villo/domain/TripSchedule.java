@@ -65,7 +65,7 @@ public final class TripSchedule {
                 // So departures are rare at the start and end of the window and most common in
                 // the middle; the chance rises and falls in straight lines, a triangle:
                 //
-`               //     likely    /\
+                //     likely    /\
                 //              /  \
                 //             /    \
                 //            0  .5  1   (fraction of the departure time window)
