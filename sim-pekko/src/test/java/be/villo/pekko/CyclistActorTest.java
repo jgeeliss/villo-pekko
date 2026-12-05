@@ -158,7 +158,7 @@ class CyclistActorTest {
 
         TripOutcome outcome = city.ride(trip);
 
-        // Two legs: o -> d (full), then d -> n. The ride time adds up both legs,
+        // Two hops: o -> d (full), then d -> n. The ride time adds up both hops,
         // and dockAttempts is 2 because the first attempt at "d" failed.
         var expectedRide = city.map().rideTime("o", "d").plus(city.map().rideTime("d", "n"));
         assertEquals(new TripOutcome.Completed(trip, "n", 2, expectedRide), outcome);

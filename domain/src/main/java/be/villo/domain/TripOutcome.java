@@ -23,7 +23,7 @@ public sealed interface TripOutcome permits TripOutcome.Completed, TripOutcome.F
      *
      * dockedAt: where the bike was finally returned (may differ from the destination).
      * dockAttempts: 1 if the destination had a free dock, more if the cyclist had to re-route.
-     * rideTime: total simulated riding time, including re-routing.
+     * rideTime: total simulated riding time over all hops (one hop per station tried).
      */
     record Completed(Trip trip, String dockedAt, int dockAttempts, Duration rideTime) implements TripOutcome {
     }

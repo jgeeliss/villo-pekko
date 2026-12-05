@@ -26,6 +26,15 @@ import java.util.Set;
  *      station not tried yet (the shared CityMap rule),
  *   4. report a TripOutcome and stop.
  *
+ * A hop is one ride from one station to the next, without stopping. Most trips are a
+ * single hop (origin to destination). If the destination is full, the cyclist makes another
+ * hop to the nearest station not tried yet, and so on:
+ *
+ *   origin --hop 1--> destination (full) --hop 2--> nearest station (docks)
+ *
+ * Every hop ends with one attempt to dock, so dockAttempts equals the number of hops,
+ * and rideTime is the sum of all hops.
+ *
  * A riding cyclist costs no thread: it is just a scheduled timer message.
  *
  * The trip is spread over several message handlers, so the progress so far (target,
@@ -166,16 +175,16 @@ public class CyclistActor extends AbstractBehavior<CyclistActor.Command> {
     // ---- Helpers ----
 
     /**
-     * Starts one leg of the ride. Nothing waits here: the timer sends Arrived to this actor
+     * Starts one hop: from the current station to the next one. Nothing waits here: the timer sends Arrived to this actor
      * after the (scaled) ride time, and meanwhile the actor uses no thread at all.
      */
     private Behavior<Command> rideTo(String destination, String from) {
-        Duration leg = map.rideTime(from, destination);
-        rideTime = rideTime.plus(leg);
+        Duration hop = map.rideTime(from, destination);
+        rideTime = rideTime.plus(hop);
         target = destination;
         // The message is also the timer's key: starting a timer with an equal message
-        // replaces a pending one. A cyclist only ever rides one leg at a time anyway.
-        timers.startSingleTimer(new Arrived(), timeScale.toReal(leg));
+        // replaces a pending one. A cyclist only ever rides one hop at a time anyway.
+        timers.startSingleTimer(new Arrived(), timeScale.toReal(hop));
         return this;
     }
 
