@@ -9,6 +9,7 @@ Apache Pekko actors vs. Java virtual threads.
 |-------------|----------|
 | `domain`    | Shared rules, no concurrency, no frameworks: `Station`, `GeoPoint`, `CityMap` (distances, ride time, re-routing), `Trip`, `TripOutcome`, `TimeScale`; workload: `CityGenerator`, `Scenario`, `TripSchedule`; results: `StationSnapshot`, `SimulationStats`, `SimulationResult`; `SimulationConfig` (all parameters of one run) |
 | `sim-pekko` | The simulation with Pekko Typed actors: `SimulationActor` (clock + statistics), `StationActor` (owns one station), `CyclistActor` (one trip), `SnapshotCollector` (counts empty/full stations each tick); `PekkoSimulation` (runs one simulation and returns the result) and `Main` |
+| `sim-vthreads` | The same simulation with Java virtual threads (in progress): `LockedStation` (a station behind a lock) |
 
 ## Scenarios
 
@@ -52,7 +53,7 @@ Both are generated up front from a seed, so the two simulations replay exactly t
 
 ## Requirements
 
-- JDK 21 or newer (the code is compiled for Java 21)
+- JDK 25 or newer (the code is compiled for Java 25; JDK 24 stopped `synchronized` from pinning virtual threads)
 - Maven 3.9+
 
 ## Build and test
