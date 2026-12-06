@@ -13,11 +13,16 @@
     <artifactId>sim-vthreads</artifactId>
     <name>Villo simulation - virtual threads</name>
 
-    <!-- Only the domain: virtual threads and locks are part of the JDK itself. -->
+    <!-- No concurrency library: virtual threads and locks are part of the JDK itself. -->
     <dependencies>
         <dependency>
             <groupId>be.villo</groupId>
             <artifactId>domain</artifactId>
+        </dependency>
+        <!-- Logging, the same as in sim-pekko: the SLF4J API, printed by Logback. -->
+        <dependency>
+            <groupId>ch.qos.logback</groupId>
+            <artifactId>logback-classic</artifactId>
         </dependency>
     </dependencies>
 

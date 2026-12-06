@@ -8,6 +8,8 @@ import be.villo.domain.SimulationResult;
 import be.villo.domain.SimulationStats;
 import be.villo.domain.Station;
 import be.villo.domain.TripOutcome;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.time.Duration;
 import java.util.HashMap;
@@ -33,6 +35,12 @@ import java.util.concurrent.TimeUnit;
  * Station snapshots (empty and full stations) are not taken yet, so those numbers stay 0.
  */
 public class Main {
+
+    /** The same kind of logger SimulationActor gets from Pekko: SLF4J, printed by Logback. */
+    private static final Logger log = LoggerFactory.getLogger(Main.class);
+
+    /** A progress line every this many ticks: with 1-minute ticks, every 10 simulated minutes. */
+    private static final int LOG_EVERY_TICKS = 10;
 
     public static void main(String[] args) throws InterruptedException {
         // "UNIFORM" or "RUSH_HOUR"
@@ -95,8 +103,19 @@ public class Main {
                         return null;
                     });
                 }
+
+                // Progress, like SimulationActor's log line, but without the empty and full
+                // stations: those need station snapshots, which this version does not take yet.
+                // started: cyclist threads started so far; riding: started but not finished.
+                // getCount() is what the latch still waits for, so finished = trips - getCount().
+                if (k % LOG_EVERY_TICKS == 0) {
+                    long finished = schedule.size() - tripsDone.getCount();
+                    log.info("sim {} | started {}/{}, riding {}, finished {}",
+                            format(simNow), nextTrip, schedule.size(), nextTrip - finished, finished);
+                }
             }
         }
+        log.info("sim {} | all {} trips finished", format(simNow), schedule.size());
 
         SimulationResult result;
         synchronized (stats) {
@@ -110,5 +129,10 @@ public class Main {
         }
         System.out.println(result.summary());
         System.out.printf("Real time: %.1f s%n", (System.nanoTime() - start) / 1e9);
+    }
+
+    /** 80 simulated minutes becomes "1h20m". */
+    private static String format(Duration d) {
+        return "%dh%02dm".formatted(d.toHours(), d.toMinutesPart());
     }
 }

@@ -72,7 +72,8 @@ mvn -pl sim-vthreads exec:java                           # the same, with virtua
 mvn -pl sim-vthreads exec:java "-Dexec.args=UNIFORM"
 ```
 
-While the Pekko version runs, a progress line is logged every 10 simulated minutes (about once a second):
+While it runs, each version logs a progress line every 10 simulated minutes (about once a second).
+The virtual-threads version leaves out the empty and full stations for now:
 
 ```
 sim 1h20m | started 869/2000, riding 210, finished 659 | empty stations 10, full 1
