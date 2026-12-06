@@ -9,7 +9,7 @@ Apache Pekko actors vs. Java virtual threads.
 |-------------|----------|
 | `domain`    | Shared rules, no concurrency, no frameworks: `Station`, `GeoPoint`, `CityMap` (distances, ride time, re-routing), `Trip`, `TripOutcome`, `TimeScale`; workload: `CityGenerator`, `Scenario`, `TripSchedule`; results: `StationSnapshot`, `SimulationStats`, `SimulationResult`; `SimulationConfig` (all parameters of one run) |
 | `sim-pekko` | The simulation with Pekko Typed actors: `SimulationActor` (clock + statistics), `StationActor` (owns one station), `CyclistActor` (one trip), `SnapshotCollector` (counts empty/full stations each tick); `PekkoSimulation` (runs one simulation and returns the result) and `Main` |
-| `sim-vthreads` | The same simulation with Java virtual threads (in progress): `LockedStation` (a station behind a lock), `Cyclist` (one trip on its own virtual thread) |
+| `sim-vthreads` | The same simulation with Java virtual threads (in progress): `LockedStation` (a station behind a lock), `Cyclist` (one trip on its own virtual thread), `Main` |
 
 ## Scenarios
 
@@ -68,9 +68,11 @@ mvn clean install
 mvn install -DskipTests                                  # once, so sim-pekko finds domain
 mvn -pl sim-pekko exec:java                              # rush hour (the default)
 mvn -pl sim-pekko exec:java "-Dexec.args=UNIFORM"
+mvn -pl sim-vthreads exec:java                           # the same, with virtual threads
+mvn -pl sim-vthreads exec:java "-Dexec.args=UNIFORM"
 ```
 
-While it runs, a progress line is logged every 10 simulated minutes (about once a second):
+While the Pekko version runs, a progress line is logged every 10 simulated minutes (about once a second):
 
 ```
 sim 1h20m | started 869/2000, riding 210, finished 659 | empty stations 10, full 1
