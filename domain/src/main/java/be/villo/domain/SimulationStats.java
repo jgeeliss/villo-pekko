@@ -100,5 +100,26 @@ public final class SimulationStats {
     public record Summary(int trips, int completed, int failedNoBike, int failedNoDock, int rerouted,
                           Duration medianRideTime, Duration p99RideTime,
                           int maxEmpty, int maxFull, double avgEmpty, double avgFull) {
+
+        /** a small table for the console, printed by Main after a run. */
+        @Override
+        public String toString() {
+            return """
+                    trips:              %d
+                      completed:        %d (of which re-routed: %d)
+                      failed, no bike:  %d
+                      failed, no dock:  %d
+                    ride time (sim):    median %s, p99 %s
+                    empty stations:     max %d, avg %.1f
+                    full stations:      max %d, avg %.1f""".formatted(
+                    trips, completed, rerouted, failedNoBike, failedNoDock,
+                    format(medianRideTime), format(p99RideTime),
+                    maxEmpty, avgEmpty, maxFull, avgFull);
+        }
+
+        /** 754 seconds becomes "12m34s". */
+        private static String format(Duration d) {
+            return "%dm%02ds".formatted(d.toMinutes(), d.toSecondsPart());
+        }
     }
 }
