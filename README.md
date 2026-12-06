@@ -8,7 +8,7 @@ Apache Pekko actors vs. Java virtual threads.
 | Module      | Contents |
 |-------------|----------|
 | `domain`    | Shared rules, no concurrency, no frameworks: `Station`, `GeoPoint`, `CityMap` (distances, ride time, re-routing), `Trip`, `TripOutcome`, `TimeScale`; workload: `CityGenerator`, `Scenario`, `TripSchedule`; results: `StationSnapshot`, `SimulationStats`, `SimulationResult` |
-| `sim-pekko` | The simulation with Pekko Typed actors: `SimulationActor` (clock + statistics), `StationActor` (owns one station), `CyclistActor` (one trip), `SnapshotCollector` (counts empty/full stations each tick) |
+| `sim-pekko` | The simulation with Pekko Typed actors: `SimulationActor` (clock + statistics), `StationActor` (owns one station), `CyclistActor` (one trip), `SnapshotCollector` (counts empty/full stations each tick); `Main` (runs one scenario and prints a summary) |
 
 ## Scenarios
 
@@ -60,3 +60,15 @@ Both are generated up front from a seed, so the two simulations replay exactly t
 ```bash
 mvn clean install
 ```
+
+## Run
+
+```bash
+mvn install -DskipTests                                  # once, so sim-pekko finds domain
+mvn -pl sim-pekko exec:java                              # rush hour (the default)
+mvn -pl sim-pekko exec:java "-Dexec.args=UNIFORM"
+```
+
+Default run: 100 stations, 2,000 trips over a 3-hour morning, 600x faster than real time,
+so one run takes about 20-35 seconds. Run `mvn install` again after changing `domain`:
+`-pl sim-pekko` uses the installed copy, not the source.
