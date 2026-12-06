@@ -73,6 +73,9 @@ public class SimulationActor extends AbstractBehavior<SimulationActor.Command> {
 
     // ---- Actor state ----
 
+    /** A progress line every this many ticks: with 1-minute ticks, every 10 simulated minutes. */
+    private static final int LOG_EVERY_TICKS = 10;
+
     private final List<ScheduledTrip> schedule;
     private final CityMap map;
     private final Map<String, ActorRef<StationActor.Command>> stations;
@@ -124,6 +127,8 @@ public class SimulationActor extends AbstractBehavior<SimulationActor.Command> {
         this.replyTo = replyTo;
         this.timers = timers;
         this.outcomeAdapter = context.messageAdapter(TripOutcome.class, TripFinished::new);
+        // Without this, getLog() lines show Pekko's internal ActorCell as the logger name.
+        context.setLoggerName(SimulationActor.class);
 
         // One child actor per station. From here on, each Station object belongs to its actor;
         // everyone else only gets the ActorRef.
@@ -202,10 +207,40 @@ public class SimulationActor extends AbstractBehavior<SimulationActor.Command> {
      */
     private Behavior<Command> onSnapshot(SnapshotTaken taken) {
         stats.record(taken.snapshot());
+        logProgress(taken.snapshot());
         return this;
     }
 
     // ---- Helpers ----
+
+    /**
+     * Logs one line every LOG_EVERY_TICKS ticks, so you can watch the run instead of only
+     * seeing the summary at the end.
+     *
+     * started: trips whose cyclist has been spawned; riding: started but not yet finished.
+     * The station counts come from the snapshot, so they are as old as the snapshot's tick
+     * (snapshots can arrive a little late); the trip counts are from right now.
+     *
+     * Logged here, not in onTick, because only a snapshot knows the empty and full stations.
+     *
+     * getContext().getLog() is an SLF4J logger that Pekko gives every actor; Logback prints it
+     * (see logback.xml).
+     */
+    private void logProgress(StationSnapshot snapshot) {
+        long tickNumber = snapshot.simTime().dividedBy(tick);
+        if (tickNumber % LOG_EVERY_TICKS != 0) {
+            return;
+        }
+        int finished = stats.tripsRecorded();
+        getContext().getLog().info("sim {} | started {}/{}, riding {}, finished {} | empty stations {}, full {}",
+                format(snapshot.simTime()), nextTrip, schedule.size(), nextTrip - finished, finished,
+                snapshot.emptyStations(), snapshot.fullStations());
+    }
+
+    /** 80 simulated minutes becomes "1h20m". */
+    private static String format(Duration d) {
+        return "%dh%02dm".formatted(d.toHours(), d.toMinutesPart());
+    }
 
     /**
      * The run is over when every scheduled trip has reported an outcome. Then cancel the clock,
@@ -218,6 +253,7 @@ public class SimulationActor extends AbstractBehavior<SimulationActor.Command> {
         // Stop the clock: no Tick may arrive after we stop. Pekko would also cancel the timer when
         // the actor stops, but cancelling here makes the intent clear.
         timers.cancelAll();
+        getContext().getLog().info("sim {} | all {} trips finished", format(simNow), schedule.size());
         replyTo.tell(stats.result());
         return Behaviors.stopped();
     }

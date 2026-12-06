@@ -69,6 +69,12 @@ mvn -pl sim-pekko exec:java                              # rush hour (the defaul
 mvn -pl sim-pekko exec:java "-Dexec.args=UNIFORM"
 ```
 
+While it runs, a progress line is logged every 10 simulated minutes (about once a second):
+
+```
+sim 1h20m | started 869/2000, riding 210, finished 659 | empty stations 10, full 1
+```
+
 Default run: 100 stations, 2,000 trips over a 3-hour morning, 600x faster than real time,
 so one run takes about 20-35 seconds. Run `mvn install` again after changing `domain`:
 `-pl sim-pekko` uses the installed copy, not the source.
