@@ -7,11 +7,13 @@ import be.villo.domain.SimulationConfig;
 import be.villo.domain.SimulationResult;
 import be.villo.domain.SimulationStats;
 import be.villo.domain.Station;
+import be.villo.domain.StationSnapshot;
 import be.villo.domain.TripOutcome;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.time.Duration;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -31,8 +33,8 @@ import java.util.concurrent.TimeUnit;
  *     the next tick is due;
  *   - spawning a CyclistActor VS starting a virtual thread that calls Cyclist.ride();
  *   - a TripFinished message VS the cyclist's thread recording its outcome itself, under a
- *     lock, because many cyclist threads share the same SimulationStats.
- * Station snapshots (empty and full stations) are not taken yet, so those numbers stay 0.
+ *     lock, because many cyclist threads share the same SimulationStats;
+ *   - a SnapshotCollector actor VS the clock thread reading every station itself.
  */
 public class Main {
 
@@ -104,8 +106,14 @@ public class Main {
                     });
                 }
 
+                // Count the empty and full stations at this tick.
+                StationSnapshot snapshot = snapshot(simNow, stations.values());
+                synchronized (stats) {
+                    stats.record(snapshot);
+                }
+
                 // Progress, like SimulationActor's log line, but without the empty and full
-                // stations: those need station snapshots, which this version does not take yet.
+                // stations for the moment.
                 // started: cyclist threads started so far; riding: started but not finished.
                 // getCount() is what the latch still waits for, so finished = trips - getCount().
                 if (k % LOG_EVERY_TICKS == 0) {
@@ -129,6 +137,28 @@ public class Main {
         }
         System.out.println(result.summary());
         System.out.printf("Real time: %.1f s%n", (System.nanoTime() - start) / 1e9);
+    }
+
+    /**
+     * Reads every station, each under its own lock, one after the other, and counts the empty
+     * and full ones. The clock thread can simply call the stations.
+     *
+     * Like the Pekko SnapshotCollector this is not one exact moment: while it reads station 50,
+     * cyclists may already have changed station 1. Making it exact would mean holding all 100
+     * locks at once, which stops every cyclist. For counting empty stations an approximation is enough.
+     */
+    private static StationSnapshot snapshot(Duration simTime, Collection<LockedStation> stations) {
+        int empty = 0;
+        int full = 0;
+        for (LockedStation station : stations) {
+            int bikes = station.bikes();
+            if (bikes == 0) {
+                empty++;
+            } else if (bikes == station.capacity()) {
+                full++;
+            }
+        }
+        return new StationSnapshot(simTime, stations.size(), empty, full);
     }
 
     /** 80 simulated minutes becomes "1h20m". */

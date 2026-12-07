@@ -43,4 +43,9 @@ public final class LockedStation {
     public synchronized int bikes() {
         return station.bikes();
     }
+
+    /** The number of docks. Never changes, so it needs no lock. */
+    public int capacity() {
+        return station.capacity();
+    }
 }
