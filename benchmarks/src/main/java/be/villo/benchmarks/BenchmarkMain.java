@@ -35,7 +35,8 @@ import java.util.concurrent.Future;
  * The throughput benchmark (H1 and H2): how many rent and return operations per second can
  * each concurrency model handle?
  *
- *   mvn -pl benchmarks exec:java
+ *   mvn -pl benchmarks exec:java                               (throughput is the default)
+ *   mvn -pl benchmarks exec:java "-Dexec.args=throughput"
  *
  * Unlike the simulation, nobody rides: every worker does its trips back to back, as fast as
  * it can. Per trip it rents a bike at the origin and returns it at the destination: two
@@ -118,6 +119,22 @@ public final class BenchmarkMain {
         // warning that it had to hold that message back and "replay" it.
         LoggerFactory.getILoggerFactory();
 
+        // Which benchmark: the first argument, "-Dexec.args=throughput".
+        String benchmark = args.length > 0 ? args[0] : "throughput";
+        switch (benchmark) {
+            case "throughput" -> throughput();
+            default -> {
+                System.err.println("unknown benchmark '" + benchmark + "', expected: throughput");
+                System.exit(2);
+            }
+        }
+    }
+
+    /**
+     * Every scenario, both models: warm-up and RUNS measured runs each. Logs every run, prints
+     * the table at the end and writes the CSV files.
+     */
+    private static void throughput() throws InterruptedException, ExecutionException {
         System.out.printf(Numbers.FORMAT, "Throughput: %d stations, %,d workers x %,d trips, 1 warm-up + %d runs, %d CPUs, Java %s%n",
                 STATIONS, WORKERS, TRIPS_PER_WORKER, RUNS,
                 Runtime.getRuntime().availableProcessors(), Runtime.version());

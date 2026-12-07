@@ -72,6 +72,7 @@ mvn -q -pl sim-pekko exec:java "-Dexec.args=UNIFORM"
 mvn -q -pl sim-vthreads exec:java                        # the same, with virtual threads
 mvn -q -pl sim-vthreads exec:java "-Dexec.args=UNIFORM"
 mvn -q -pl benchmarks exec:java                          # throughput benchmark (H1, H2), CSV files in results/
+mvn -q -pl benchmarks exec:java "-Dexec.args=throughput" # the same: the argument picks the benchmark
 ```
 
 While it runs, each version logs a progress line every 10 simulated minutes (about once a second):
