@@ -208,7 +208,7 @@ final class ThroughputRun {
      * The simulation's 100 stations (same seed, same locations), but with CAPACITY docks,
      * half full. The name is not used here, so the id serves as the name.
      */
-    private static List<Station> bigStations() {
+    static List<Station> bigStations() {
         return CityGenerator.brussels(STATIONS, 4_000, SEED).stream()
                 .map(s -> {
                     GeoPoint location = s.location();

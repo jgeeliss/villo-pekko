@@ -21,6 +21,7 @@ import java.util.concurrent.ExecutionException;
  *   mvn -pl benchmarks exec:java                               (throughput is the default)
  *   mvn -pl benchmarks exec:java "-Dexec.args=throughput"
  *   mvn -pl benchmarks exec:java "-Dexec.args=simulation"      (see SimulationBenchmark)
+ *   mvn -pl benchmarks exec:java "-Dexec.args=sweep"           (see ContentionSweep)
  *
  * Unlike the simulation, nobody rides: every worker does its trips back to back, as fast as
  * it can. Per trip it rents a bike at the origin and returns it at the destination: two
@@ -49,17 +50,17 @@ public final class BenchmarkMain {
     private static final Logger log = LoggerFactory.getLogger(BenchmarkMain.class);
 
     /** Measured runs per scenario and model, after the warm-up run. Odd, so the median is one run. */
-    private static final int RUNS = 5;
+    static final int RUNS = 5;
     /** Where the CSV files go: relative, so in the directory Maven was started from. */
     static final Path RESULTS = Path.of("results");
 
     /** One run of one model. The label is for the log. */
-    private interface Run {
+    interface Run {
         Result run(String label) throws InterruptedException, ExecutionException;
     }
 
     /** All runs of one scenario and model: the warm-up run, and the RUNS measured runs. */
-    private record Measurement(Result warmUp, List<Result> runs) {}
+    record Measurement(Result warmUp, List<Result> runs) {}
 
     /**
      * The medians and range of the measured runs: one line of the table and of the summary CSV.
@@ -67,7 +68,7 @@ public final class BenchmarkMain {
      * range shows how much the runs differ. Each column takes its own median: the run with the
      * median ops/s need not be the run with the median p99.
      */
-    private record Summary(double medianOps, double minOps, double maxOps, double p50Micros, double p99Micros) {
+    record Summary(double medianOps, double minOps, double maxOps, double p50Micros, double p99Micros) {
         static Summary of(List<Result> runs) {
             List<Double> ops = runs.stream().map(Result::opsPerSecond).sorted().toList();
             return new Summary(median(ops), ops.getFirst(), ops.getLast(),
@@ -90,8 +91,9 @@ public final class BenchmarkMain {
         switch (benchmark) {
             case "throughput" -> throughput();
             case "simulation" -> SimulationBenchmark.run();
+            case "sweep" -> ContentionSweep.run();
             default -> {
-                System.err.println("unknown benchmark '" + benchmark + "', expected: throughput or simulation");
+                System.err.println("unknown benchmark '" + benchmark + "', expected: throughput, simulation or sweep");
                 System.exit(2);
             }
         }
@@ -162,7 +164,7 @@ public final class BenchmarkMain {
      * run often (the JIT compiler). The first run is slower for that reason alone, so it is
      * kept apart: only in the runs CSV, not in the table or the summary.
      */
-    private static Measurement measure(Run run) throws InterruptedException, ExecutionException {
+    static Measurement measure(Run run) throws InterruptedException, ExecutionException {
         System.gc(); // start from a similar heap, so garbage from the previous run does not count
         Result warmUp = run.run("warm-up");
         List<Result> measured = new ArrayList<>(RUNS);
