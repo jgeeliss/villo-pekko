@@ -18,9 +18,11 @@ import org.apache.pekko.actor.typed.javadsl.Behaviors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -50,6 +52,10 @@ import java.util.concurrent.Future;
  * Besides throughput, every operation's latency is measured: how long one rent or return
  * takes, including waiting (for the lock, or in the station's mailbox). The table shows
  * p50 (half of the operations are faster) and p99 (the slowest 1% take at least this long).
+ *
+ * Besides the table, the numbers go to two CSV files in results/, for spreadsheets and charts:
+ *   - throughput-runs.csv: every run, the warm-up included (marked as such);
+ *   - throughput-summary.csv: one line per scenario and model, the same numbers as the table.
  */
 public final class BenchmarkMain {
 
@@ -70,14 +76,38 @@ public final class BenchmarkMain {
     private static final int CAPACITY = 10_000_000;
     /** Measured runs per scenario and model, after the warm-up run. Odd, so the median is one run. */
     private static final int RUNS = 5;
+    /** Where the CSV files go: relative, so in the directory Maven was started from. */
+    private static final Path RESULTS = Path.of("results");
 
     /** One run of one model. The label is for the log. */
     private interface Run {
         RunResult run(String label) throws InterruptedException, ExecutionException;
     }
 
-    /** What one run measured: operations per second, and the p50 and p99 latency. */
-    private record RunResult(double opsPerSecond, long p50Nanos, long p99Nanos) {}
+    /** What one run measured: how many operations in how much time, and the p50 and p99 latency. */
+    private record RunResult(long operations, long wallNanos, long p50Nanos, long p99Nanos) {
+        double opsPerSecond() {
+            return operations / (wallNanos / 1e9);
+        }
+    }
+
+    /** All runs of one scenario and model: the warm-up run, and the RUNS measured runs. */
+    private record Measurement(RunResult warmUp, List<RunResult> runs) {}
+
+    /**
+     * The medians and range of the measured runs: one line of the table and of the summary CSV.
+     * The median (the middle run) is less sensitive to one unlucky run than the average; the
+     * range shows how much the runs differ. Each column takes its own median: the run with the
+     * median ops/s need not be the run with the median p99.
+     */
+    private record Summary(double medianOps, double minOps, double maxOps, double p50Micros, double p99Micros) {
+        static Summary of(List<RunResult> runs) {
+            List<Double> ops = runs.stream().map(RunResult::opsPerSecond).sorted().toList();
+            return new Summary(median(ops), ops.getFirst(), ops.getLast(),
+                    median(runs.stream().map(r -> r.p50Nanos() / 1e3).sorted().toList()),
+                    median(runs.stream().map(r -> r.p99Nanos() / 1e3).sorted().toList()));
+        }
+    }
 
     private BenchmarkMain() {
     }
@@ -98,47 +128,70 @@ public final class BenchmarkMain {
         // Every run logs a line when it is done; the table comes at the end.
         StringBuilder table = new StringBuilder("%n%-10s %-9s %14s %24s %10s %10s%n".formatted(
                 "scenario", "model", "median ops/s", "range ops/s", "p50 (us)", "p99 (us)"));
+        List<List<Object>> runRows = new ArrayList<>();
+        List<List<Object>> summaryRows = new ArrayList<>();
         for (Scenario scenario : Scenario.values()) {
             // Generating a million trips takes a few seconds, so do it once per scenario.
             // Every run gets the same trips, but fresh stations (a run changes their counts).
             log.info(String.format(Numbers.FORMAT, "%s: generating %,d trips", scenario, WORKERS * TRIPS_PER_WORKER));
             List<Trip> trips = trips(scenario);
 
-            table.append(row(scenario, "Pekko", measure(label -> pekko(scenario, trips, label))));
-            table.append(row(scenario, "vthreads", measure(label -> virtualThreads(scenario, trips, label))));
+            Map<String, Measurement> byModel = new LinkedHashMap<>(); // keeps Pekko first
+            byModel.put("Pekko", measure(label -> pekko(scenario, trips, label)));
+            byModel.put("vthreads", measure(label -> virtualThreads(scenario, trips, label)));
+
+            byModel.forEach((model, measurement) -> {
+                Summary summary = Summary.of(measurement.runs());
+                table.append(String.format(Numbers.FORMAT, "%-10s %-9s %,14.0f %,11.0f - %,10.0f %,10.1f %,10.1f%n",
+                        scenario, model, summary.medianOps(), summary.minOps(), summary.maxOps(),
+                        summary.p50Micros(), summary.p99Micros()));
+                // Run 0 is the warm-up.
+                runRows.add(runRow(model, scenario, 0, true, measurement.warmUp()));
+                for (int i = 0; i < measurement.runs().size(); i++) {
+                    runRows.add(runRow(model, scenario, i + 1, false, measurement.runs().get(i)));
+                }
+                summaryRows.add(List.of(model, scenario, WORKERS, TRIPS_PER_WORKER, RUNS,
+                        summary.medianOps(), summary.minOps(), summary.maxOps(),
+                        summary.p50Micros(), summary.p99Micros()));
+            });
         }
         System.out.print(table);
+
+        Path runsFile = RESULTS.resolve("throughput-runs.csv");
+        Path summaryFile = RESULTS.resolve("throughput-summary.csv");
+        Csv.write(runsFile,
+                List.of("model", "scenario", "run", "warmup", "workers", "trips_per_worker", "operations",
+                        "wall_ms", "ops_per_s", "p50_us", "p99_us"),
+                runRows);
+        Csv.write(summaryFile,
+                List.of("model", "scenario", "workers", "trips_per_worker", "runs", "median_ops_per_s",
+                        "min_ops_per_s", "max_ops_per_s", "median_p50_us", "median_p99_us"),
+                summaryRows);
+        System.out.printf("%nWrote %s%n  and %s%n", runsFile, summaryFile);
     }
 
     /**
-     * One warm-up run, then RUNS measured runs; returns the measured runs.
+     * One warm-up run, then RUNS measured runs.
      *
      * Why a warm-up: the JVM starts by interpreting the code and only compiles the parts that
      * run often (the JIT compiler). The first run is slower for that reason alone, so it is
-     * logged but not counted.
+     * kept apart: only in the runs CSV, not in the table or the summary.
      */
-    private static List<RunResult> measure(Run run) throws InterruptedException, ExecutionException {
+    private static Measurement measure(Run run) throws InterruptedException, ExecutionException {
         System.gc(); // start from a similar heap, so garbage from the previous run does not count
-        run.run("warm-up");
+        RunResult warmUp = run.run("warm-up");
         List<RunResult> measured = new ArrayList<>(RUNS);
         for (int i = 1; i <= RUNS; i++) {
             System.gc();
             measured.add(run.run("run " + i + "/" + RUNS));
         }
-        return measured;
+        return new Measurement(warmUp, measured);
     }
 
-    /**
-     * One line of the table. The median (the middle run) is less sensitive to one unlucky run
-     * than the average; the range shows how much the runs differ. Each column takes its own
-     * median: the run with the median ops/s need not be the run with the median p99.
-     */
-    private static String row(Scenario scenario, String model, List<RunResult> runs) {
-        List<Double> ops = runs.stream().map(RunResult::opsPerSecond).sorted().toList();
-        return String.format(Numbers.FORMAT, "%-10s %-9s %,14.0f %,11.0f - %,10.0f %,10.1f %,10.1f%n",
-                scenario, model, median(ops), ops.getFirst(), ops.getLast(),
-                median(runs.stream().map(r -> r.p50Nanos() / 1e3).sorted().toList()),
-                median(runs.stream().map(r -> r.p99Nanos() / 1e3).sorted().toList()));
+    /** One line of throughput-runs.csv: plain numbers, wall time in ms, latencies in us. */
+    private static List<Object> runRow(String model, Scenario scenario, int run, boolean warmUp, RunResult r) {
+        return List.of(model, scenario, run, warmUp, WORKERS, TRIPS_PER_WORKER, r.operations(),
+                r.wallNanos() / 1e6, r.opsPerSecond(), r.p50Nanos() / 1e3, r.p99Nanos() / 1e3);
     }
 
     /** The middle value of a sorted list (RUNS is odd, so there is exactly one). */
@@ -276,12 +329,11 @@ public final class BenchmarkMain {
     private static RunResult result(String model, Scenario scenario, String label, List<Trip> trips,
                                     long wallNanos, List<Latencies> latencies) {
         long operations = 2L * trips.size(); // one rent and one return per trip
-        double opsPerSecond = operations / (wallNanos / 1e9);
         long[] sorted = Latencies.mergeSorted(latencies);
-        RunResult result = new RunResult(opsPerSecond,
+        RunResult result = new RunResult(operations, wallNanos,
                 Latencies.percentile(sorted, 0.50), Latencies.percentile(sorted, 0.99));
         log.info(String.format(Numbers.FORMAT, "%s, %s, %s: %,d operations in %.2f s = %,.0f ops/s, p50 %,.1f us, p99 %,.1f us",
-                model, scenario, label, operations, wallNanos / 1e9, opsPerSecond,
+                model, scenario, label, operations, wallNanos / 1e9, result.opsPerSecond(),
                 result.p50Nanos() / 1e3, result.p99Nanos() / 1e3));
         return result;
     }

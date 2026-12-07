@@ -10,7 +10,7 @@ Apache Pekko actors vs. Java virtual threads.
 | `domain`    | Shared rules, no concurrency, no frameworks: `Station`, `GeoPoint`, `CityMap` (distances, ride time, re-routing), `Trip`, `TripOutcome`, `TimeScale`; workload: `CityGenerator`, `Scenario`, `TripSchedule`; results: `StationSnapshot`, `SimulationStats`, `SimulationResult`; `SimulationConfig` (all parameters of one run); `Numbers` (how numbers are printed: 1.000.000) |
 | `sim-pekko` | The simulation with Pekko Typed actors: `SimulationActor` (clock + statistics), `StationActor` (owns one station), `CyclistActor` (one trip), `SnapshotCollector` (counts empty/full stations each tick); `PekkoSimulation` (runs one simulation and returns the result) and `Main` |
 | `sim-vthreads` | The same simulation with Java virtual threads (in progress): `LockedStation` (a station behind a lock), `Cyclist` (one trip on its own virtual thread); `VirtualThreadSimulation` (runs one simulation and returns the result) and `Main` |
-| `benchmarks` | Measurements of both simulations (in progress): `BenchmarkMain` (throughput: rent and return operations per second, Pekko vs. virtual threads), `ThroughputWorker` (the Pekko worker actor) |
+| `benchmarks` | Measurements of both simulations (in progress): `BenchmarkMain` (throughput: rent and return operations per second, Pekko vs. virtual threads), `ThroughputWorker` (the Pekko worker actor), `Latencies` (p50 and p99 per operation), `Csv` (writes `results/throughput-runs.csv` and `results/throughput-summary.csv`) |
 
 ## Scenarios
 
@@ -71,7 +71,7 @@ mvn -q -pl sim-pekko exec:java                           # rush hour (the defaul
 mvn -q -pl sim-pekko exec:java "-Dexec.args=UNIFORM"
 mvn -q -pl sim-vthreads exec:java                        # the same, with virtual threads
 mvn -q -pl sim-vthreads exec:java "-Dexec.args=UNIFORM"
-mvn -q -pl benchmarks exec:java                          # throughput benchmark (H1, H2)
+mvn -q -pl benchmarks exec:java                          # throughput benchmark (H1, H2), CSV files in results/
 ```
 
 While it runs, each version logs a progress line every 10 simulated minutes (about once a second):
