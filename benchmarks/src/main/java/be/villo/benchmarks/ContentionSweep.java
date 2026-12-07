@@ -2,6 +2,7 @@ package be.villo.benchmarks;
 
 import be.villo.benchmarks.BenchmarkMain.Measurement;
 import be.villo.benchmarks.BenchmarkMain.Summary;
+import be.villo.benchmarks.ThroughputRun.Result;
 import be.villo.domain.CityMap;
 import be.villo.domain.Numbers;
 import be.villo.domain.Trip;
@@ -37,6 +38,13 @@ import java.util.concurrent.ExecutionException;
  * Per point and model: one warm-up and RUNS measured runs. The table and contention-sweep.csv
  * show the medians, contention-sweep-runs.csv every run. The 0% rows are the same for 3 and 1
  * hot spot, so their difference shows how much runs vary by themselves.
+ *
+ * Drift: a laptop CPU runs fast for a while, then slows down when it gets hot. So
+ * absolute numbers drift during a sweep. To keep that out of the comparison, the two models
+ * run in pairs, back to back, and take turns going first (Pekko first, then vthreads first,
+ * ...). Both runs of a pair see about the same CPU speed, so their ratios are fair even when
+ * the absolute numbers are not: vthreads ops/s divided by Pekko ops/s, and Pekko p99 divided
+ * by vthreads p99. Above 1 means vthreads did better. The table shows the median per point.
  */
 final class ContentionSweep {
 
@@ -59,8 +67,8 @@ final class ContentionSweep {
                 SHARES.size(), BenchmarkMain.RUNS, Runtime.getRuntime().availableProcessors(), Runtime.version());
 
         // Collected during the sweep, printed and written at the end.
-        StringBuilder table = new StringBuilder("%n%-9s %-6s %-9s %14s %10s %10s%n".formatted(
-                "hot spots", "share", "model", "median ops/s", "p50 (us)", "p99 (us)"));
+        StringBuilder table = new StringBuilder("%n%-9s %-6s %-9s %14s %10s %10s %10s %10s%n".formatted(
+                "hot spots", "share", "model", "median ops/s", "p50 (us)", "p99 (us)", "vt/pk ops", "pk/vt p99"));
         List<List<Object>> runRows = new ArrayList<>();
         List<List<Object>> summaryRows = new ArrayList<>();
         int point = 0;
@@ -71,16 +79,44 @@ final class ContentionSweep {
                 // New trips per point; both models and all their runs get the same ones.
                 List<Trip> trips = trips(hotSpots, share);
 
-                // measure calls the lambda (one run, given its label) for the warm-up and each run.
+                // Run 0 is the warm-up (not counted), then RUNS pairs.
+                Result[] pekko = new Result[BenchmarkMain.RUNS + 1];
+                Result[] vthreads = new Result[BenchmarkMain.RUNS + 1];
+                for (int run = 0; run <= BenchmarkMain.RUNS; run++) {
+                    String label = name + ", " + (run == 0 ? "warm-up" : "run " + run + "/" + BenchmarkMain.RUNS);
+                    // Take turns going first: Pekko on even runs, vthreads on odd runs.
+                    if (run % 2 == 0) {
+                        pekko[run] = pekko(trips, label);
+                        vthreads[run] = virtualThreads(trips, label);
+                    } else {
+                        vthreads[run] = virtualThreads(trips, label);
+                        pekko[run] = pekko(trips, label);
+                    }
+                }
+
+                // Per pair: how many times more ops/s vthreads did, and how many times higher
+                // Pekko's p99 was. The median over the measured pairs.
+                List<Double> opsRatios = new ArrayList<>();
+                List<Double> p99Ratios = new ArrayList<>();
+                for (int run = 1; run <= BenchmarkMain.RUNS; run++) {
+                    opsRatios.add(vthreads[run].opsPerSecond() / pekko[run].opsPerSecond());
+                    p99Ratios.add((double) pekko[run].p99Nanos() / Math.max(1, vthreads[run].p99Nanos()));
+                }
+                double opsRatio = BenchmarkMain.median(opsRatios.stream().sorted().toList());
+                double p99Ratio = BenchmarkMain.median(p99Ratios.stream().sorted().toList());
+
                 Map<String, Measurement> byModel = new LinkedHashMap<>(); // keeps Pekko first
-                byModel.put("Pekko", BenchmarkMain.measure(label -> ThroughputRun.pekko(trips, name + ", " + label)));
-                byModel.put("vthreads", BenchmarkMain.measure(label -> ThroughputRun.virtualThreads(trips, name + ", " + label)));
+                byModel.put("Pekko", measurement(pekko));
+                byModel.put("vthreads", measurement(vthreads));
 
                 byModel.forEach((model, measurement) -> {
                     Summary summary = Summary.of(measurement.runs());
-                    table.append(String.format(Numbers.FORMAT, "%-9d %-6s %-9s %,14.0f %,10.1f %,10.1f%n",
+                    // The ratios are per point, so only on the vthreads line.
+                    String ratios = model.equals("vthreads")
+                            ? String.format(Numbers.FORMAT, " %9.1fx %,9.0fx", opsRatio, p99Ratio) : "";
+                    table.append(String.format(Numbers.FORMAT, "%-9d %-6s %-9s %,14.0f %,10.1f %,10.1f%s%n",
                             hotSpots, String.format(Numbers.FORMAT, "%.0f%%", share * 100), model,
-                            summary.medianOps(), summary.p50Micros(), summary.p99Micros()));
+                            summary.medianOps(), summary.p50Micros(), summary.p99Micros(), ratios));
                     // Run 0 is the warm-up.
                     runRows.add(runRow(hotSpots, share, model, 0, true, measurement.warmUp()));
                     for (int i = 0; i < measurement.runs().size(); i++) {
@@ -88,7 +124,7 @@ final class ContentionSweep {
                     }
                     summaryRows.add(List.of(hotSpots, share, model, BenchmarkMain.RUNS,
                             summary.medianOps(), summary.minOps(), summary.maxOps(),
-                            summary.p50Micros(), summary.p99Micros()));
+                            summary.p50Micros(), summary.p99Micros(), opsRatio, p99Ratio));
                 });
             }
         }
@@ -102,9 +138,28 @@ final class ContentionSweep {
                 runRows);
         Csv.write(summaryFile,
                 List.of("hot_spots", "hot_share", "model", "runs", "median_ops_per_s", "min_ops_per_s",
-                        "max_ops_per_s", "median_p50_us", "median_p99_us"),
+                        "max_ops_per_s", "median_p50_us", "median_p99_us",
+                        "median_vthreads_to_pekko_ops_ratio", "median_pekko_to_vthreads_p99_ratio"),
                 summaryRows);
         System.out.printf("%nWrote %s%n  and %s%n", runsFile, summaryFile);
+    }
+
+    /** One Pekko run, after a garbage collection, so garbage of the previous run does not count. */
+    private static Result pekko(List<Trip> trips, String label) {
+        System.gc();
+        return ThroughputRun.pekko(trips, label);
+    }
+
+    /** One virtual-threads run, after a garbage collection. */
+    private static Result virtualThreads(List<Trip> trips, String label)
+            throws InterruptedException, ExecutionException {
+        System.gc();
+        return ThroughputRun.virtualThreads(trips, label);
+    }
+
+    /** The runs of one model: run 0 is the warm-up, the rest are measured. */
+    private static Measurement measurement(Result[] runs) {
+        return new Measurement(runs[0], List.of(runs).subList(1, runs.length));
     }
 
     /**

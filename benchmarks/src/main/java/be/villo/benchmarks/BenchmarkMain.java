@@ -55,7 +55,7 @@ public final class BenchmarkMain {
     static final Path RESULTS = Path.of("results");
 
     /** One run of one model. The label is for the log. */
-    interface Run {
+    private interface Run {
         Result run(String label) throws InterruptedException, ExecutionException;
     }
 
@@ -164,7 +164,7 @@ public final class BenchmarkMain {
      * run often (the JIT compiler). The first run is slower for that reason alone, so it is
      * kept apart: only in the runs CSV, not in the table or the summary.
      */
-    static Measurement measure(Run run) throws InterruptedException, ExecutionException {
+    private static Measurement measure(Run run) throws InterruptedException, ExecutionException {
         System.gc(); // start from a similar heap, so garbage from the previous run does not count
         Result warmUp = run.run("warm-up");
         List<Result> measured = new ArrayList<>(RUNS);
@@ -182,7 +182,7 @@ public final class BenchmarkMain {
     }
 
     /** The middle value of a sorted list (RUNS is odd, so there is exactly one). */
-    private static double median(List<Double> sorted) {
+    static double median(List<Double> sorted) {
         return sorted.get(sorted.size() / 2);
     }
 }
