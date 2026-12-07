@@ -37,6 +37,7 @@ import java.util.concurrent.Future;
  *
  *   mvn -pl benchmarks exec:java                               (throughput is the default)
  *   mvn -pl benchmarks exec:java "-Dexec.args=throughput"
+ *   mvn -pl benchmarks exec:java "-Dexec.args=simulation"      (see SimulationBenchmark)
  *
  * Unlike the simulation, nobody rides: every worker does its trips back to back, as fast as
  * it can. Per trip it rents a bike at the origin and returns it at the destination: two
@@ -78,7 +79,7 @@ public final class BenchmarkMain {
     /** Measured runs per scenario and model, after the warm-up run. Odd, so the median is one run. */
     private static final int RUNS = 5;
     /** Where the CSV files go: relative, so in the directory Maven was started from. */
-    private static final Path RESULTS = Path.of("results");
+    static final Path RESULTS = Path.of("results");
 
     /** One run of one model. The label is for the log. */
     private interface Run {
@@ -123,8 +124,9 @@ public final class BenchmarkMain {
         String benchmark = args.length > 0 ? args[0] : "throughput";
         switch (benchmark) {
             case "throughput" -> throughput();
+            case "simulation" -> SimulationBenchmark.run();
             default -> {
-                System.err.println("unknown benchmark '" + benchmark + "', expected: throughput");
+                System.err.println("unknown benchmark '" + benchmark + "', expected: throughput or simulation");
                 System.exit(2);
             }
         }

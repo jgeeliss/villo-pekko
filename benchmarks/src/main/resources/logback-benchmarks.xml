@@ -1,7 +1,7 @@
 <!-- The benchmarks' own logging config. Not named logback.xml: sim-pekko and sim-vthreads each
      have one on the classpath already, and Logback complains when it finds several.
      WARN, so Pekko's start and stop messages do not mix with the results; INFO only for the
-     benchmarks' own progress lines. -->
+     benchmarks' own progress lines, and the simulations' progress lines. -->
 <configuration>
     <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
         <encoder>
@@ -10,6 +10,8 @@
     </appender>
 
     <logger name="be.villo.benchmarks" level="INFO"/>
+    <logger name="be.villo.pekko.SimulationActor" level="INFO"/>
+    <logger name="be.villo.vthreads.VirtualThreadSimulation" level="INFO"/>
 
     <root level="WARN">
         <appender-ref ref="STDOUT"/>
