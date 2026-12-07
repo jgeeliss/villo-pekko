@@ -88,6 +88,13 @@
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-surefire-plugin</artifactId>
                     <version>3.5.2</version>
+                    <configuration>
+                        <!-- Tests run in their own JVM, which does not read .mvn/jvm.config:
+                             give it the same flag, so Pekko's tests do not warn about Unsafe.
+                             slf4j.internal.verbosity: hides SLF4J's own notice that it "replayed"
+                             Pekko's first log message (harmless, see BenchmarkMain). -->
+                        <argLine>--sun-misc-unsafe-memory-access=allow -Dslf4j.internal.verbosity=ERROR</argLine>
+                    </configuration>
                 </plugin>
                 <!-- Runs a main class from Maven: mvn -pl sim-pekko exec:java -->
                 <plugin>

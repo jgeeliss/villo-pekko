@@ -3,6 +3,7 @@ package be.villo.pekko;
 import be.villo.domain.Scenario;
 import be.villo.domain.SimulationConfig;
 import be.villo.domain.SimulationResult;
+import org.slf4j.LoggerFactory;
 
 /**
  * Runs one scenario on the Pekko simulation and prints a summary.
@@ -18,6 +19,11 @@ public class Main {
                 ? Scenario.valueOf(args[0])
                 : Scenario.RUSH_HOUR;
         SimulationConfig config = SimulationConfig.defaults();
+
+        // Start SLF4J (and so Logback) now, on this thread. Otherwise Pekko's first log message
+        // arrives from another thread while SLF4J is still starting up, and SLF4J prints a
+        // warning that it had to hold that message back and "replay" it.
+        LoggerFactory.getILoggerFactory();
 
         System.out.printf("Pekko, scenario %s: %s%n", scenario, config);
         long start = System.nanoTime();

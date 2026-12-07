@@ -14,6 +14,7 @@ import org.apache.pekko.actor.typed.ActorRef;
 import org.apache.pekko.actor.typed.ActorSystem;
 import org.apache.pekko.actor.typed.Behavior;
 import org.apache.pekko.actor.typed.javadsl.Behaviors;
+import org.slf4j.LoggerFactory;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -61,6 +62,11 @@ public final class BenchmarkMain {
     }
 
     public static void main(String[] args) throws InterruptedException, ExecutionException {
+        // Start SLF4J (and so Logback) now, on this thread. Otherwise Pekko's first log message
+        // arrives from another thread while SLF4J is still starting up, and SLF4J prints a
+        // warning that it had to hold that message back and "replay" it.
+        LoggerFactory.getILoggerFactory();
+
         System.out.printf("Throughput: %d stations, %d workers x %d trips, %d CPUs, Java %s%n",
                 STATIONS, WORKERS, TRIPS_PER_WORKER, Runtime.getRuntime().availableProcessors(), Runtime.version());
         System.out.printf("%-10s %18s %18s%n", "scenario", "Pekko ops/s", "vthreads ops/s");
