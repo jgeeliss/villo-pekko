@@ -17,7 +17,7 @@ import java.util.Map;
  * StationActors. Per trip: send RentBike to the origin, wait for the reply, send ReturnBike to
  * the destination, wait for the reply, next trip. No riding time in between.
  *
- * Compared to the virtual-threads worker in BenchmarkMain: there, one operation is a method call
+ * Compared to the virtual-threads worker in ThroughputRun: there, one operation is a method call
  * on a LockedStation (take the lock, change the count, release the lock). Here, one operation
  * is a message round trip: the request goes into the station's mailbox, the station handles
  * it when it gets its turn, and the reply goes into this worker's mailbox. That round trip is
