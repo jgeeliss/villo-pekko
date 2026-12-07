@@ -79,7 +79,7 @@ mvn -q -pl benchmarks exec:java "-Dexec.args=simulation" # both simulations, tim
 While it runs, each version logs a progress line every 10 simulated minutes (about once a second):
 
 ```
-sim 1h20m | started 869/2000, riding 210, finished 659 | empty stations 10, full 1
+12:00:08 sim 1h20m | started 869/2.000, riding 210, finished 659 | empty 10, full 1
 ```
 
 Default run: 100 stations, 2.000 trips over a 3-hour morning, 600x faster than real time,

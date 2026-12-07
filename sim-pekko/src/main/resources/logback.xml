@@ -1,9 +1,23 @@
 <configuration>
+    <!-- Everything else (Pekko itself): the full pattern, so you can see where it comes from. -->
     <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
         <encoder>
             <pattern>%d{HH:mm:ss.SSS} %-5level [%thread] %logger{20} - %msg%n</pattern>
         </encoder>
     </appender>
+
+    <!-- Our own lines (the progress lines): only the time and the message, so a line fits on
+         the screen. The message itself says what it is about. -->
+    <appender name="PROGRESS" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>%d{HH:mm:ss} %msg%n</pattern>
+        </encoder>
+    </appender>
+
+    <!-- additivity="false": print with PROGRESS only, not also with the root's STDOUT. -->
+    <logger name="be.villo" level="INFO" additivity="false">
+        <appender-ref ref="PROGRESS"/>
+    </logger>
 
     <root level="INFO">
         <appender-ref ref="STDOUT"/>

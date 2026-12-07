@@ -125,7 +125,7 @@ public final class VirtualThreadSimulation {
                 if (k % LOG_EVERY_TICKS == 0) {
                     long finished = schedule.size() - tripsDone.getCount();
                     log.info(String.format(Numbers.FORMAT,
-                            "sim %s | started %,d/%,d, riding %,d, finished %,d | empty stations %d, full %d",
+                            "sim %s | started %,d/%,d, riding %,d, finished %,d | empty %d, full %d",
                             format(simNow), nextTrip, schedule.size(), nextTrip - finished, finished,
                             snapshot.emptyStations(), snapshot.fullStations()));
                 }

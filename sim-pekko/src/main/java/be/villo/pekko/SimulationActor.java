@@ -234,7 +234,7 @@ public class SimulationActor extends AbstractBehavior<SimulationActor.Command> {
         }
         int finished = stats.tripsRecorded();
         getContext().getLog().info(String.format(Numbers.FORMAT,
-                "sim %s | started %,d/%,d, riding %,d, finished %,d | empty stations %d, full %d",
+                "sim %s | started %,d/%,d, riding %,d, finished %,d | empty %d, full %d",
                 format(snapshot.simTime()), nextTrip, schedule.size(), nextTrip - finished, finished,
                 snapshot.emptyStations(), snapshot.fullStations()));
     }

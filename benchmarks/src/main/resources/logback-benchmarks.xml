@@ -3,12 +3,26 @@
      WARN, so Pekko's start and stop messages do not mix with the results; INFO only for the
      benchmarks' own progress lines, and the simulations' progress lines. -->
 <configuration>
+    <!-- Everything else (Pekko itself): the full pattern, so you can see where it comes from. -->
     <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
         <encoder>
             <pattern>%d{HH:mm:ss.SSS} %-5level [%thread] %logger{20} - %msg%n</pattern>
         </encoder>
     </appender>
 
+    <!-- Our own lines: only the time and the message, so a line fits on the screen. -->
+    <appender name="PROGRESS" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>%d{HH:mm:ss} %msg%n</pattern>
+        </encoder>
+    </appender>
+
+    <!-- All our code prints with PROGRESS only (additivity="false": not also with STDOUT).
+         WARN by default; the loggers below it that print progress get INFO, and print with
+         PROGRESS too, because they pass their lines on to be.villo. -->
+    <logger name="be.villo" level="WARN" additivity="false">
+        <appender-ref ref="PROGRESS"/>
+    </logger>
     <logger name="be.villo.benchmarks" level="INFO"/>
     <logger name="be.villo.pekko.SimulationActor" level="INFO"/>
     <logger name="be.villo.vthreads.VirtualThreadSimulation" level="INFO"/>
