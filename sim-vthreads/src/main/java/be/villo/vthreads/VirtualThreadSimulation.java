@@ -119,19 +119,19 @@ public final class VirtualThreadSimulation {
                     stats.record(snapshot);
                 }
 
-                // Progress, the same line as SimulationActor logs.
+                // Progress, the same line as SimulationActor logs, but starting with vthreads-sim.
                 // started: cyclist threads started so far; riding: started but not finished.
                 // getCount() is what the latch still waits for, so finished = trips - getCount().
                 if (k % LOG_EVERY_TICKS == 0) {
                     long finished = schedule.size() - tripsDone.getCount();
                     log.info(String.format(Numbers.FORMAT,
-                            "sim %s | started %,d/%,d, riding %,d, finished %,d | empty %d, full %d",
+                            "vthreads-sim %s | started %,d/%,d, riding %,d, finished %,d | empty %d, full %d",
                             format(simNow), nextTrip, schedule.size(), nextTrip - finished, finished,
                             snapshot.emptyStations(), snapshot.fullStations()));
                 }
             }
         }
-        log.info(String.format(Numbers.FORMAT, "sim %s | all %,d trips finished", format(simNow), schedule.size()));
+        log.info(String.format(Numbers.FORMAT, "vthreads-sim %s | all %,d trips finished", format(simNow), schedule.size()));
 
         synchronized (stats) {
             // A cyclist that crashed counted down without recording an outcome. Its exception

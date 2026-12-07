@@ -234,7 +234,7 @@ public class SimulationActor extends AbstractBehavior<SimulationActor.Command> {
         }
         int finished = stats.tripsRecorded();
         getContext().getLog().info(String.format(Numbers.FORMAT,
-                "sim %s | started %,d/%,d, riding %,d, finished %,d | empty %d, full %d",
+                "pekko-sim %s | started %,d/%,d, riding %,d, finished %,d | empty %d, full %d",
                 format(snapshot.simTime()), nextTrip, schedule.size(), nextTrip - finished, finished,
                 snapshot.emptyStations(), snapshot.fullStations()));
     }
@@ -256,7 +256,7 @@ public class SimulationActor extends AbstractBehavior<SimulationActor.Command> {
         // the actor stops, but cancelling here makes the intent clear.
         timers.cancelAll();
         getContext().getLog().info(String.format(Numbers.FORMAT,
-                "sim %s | all %,d trips finished", format(simNow), schedule.size()));
+                "pekko-sim %s | all %,d trips finished", format(simNow), schedule.size()));
         replyTo.tell(stats.result());
         return Behaviors.stopped();
     }
