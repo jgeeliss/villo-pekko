@@ -112,14 +112,14 @@ public class Main {
                     stats.record(snapshot);
                 }
 
-                // Progress, like SimulationActor's log line, but without the empty and full
-                // stations for the moment.
+                // Progress, the same line as SimulationActor logs.
                 // started: cyclist threads started so far; riding: started but not finished.
                 // getCount() is what the latch still waits for, so finished = trips - getCount().
                 if (k % LOG_EVERY_TICKS == 0) {
                     long finished = schedule.size() - tripsDone.getCount();
-                    log.info("sim {} | started {}/{}, riding {}, finished {}",
-                            format(simNow), nextTrip, schedule.size(), nextTrip - finished, finished);
+                    log.info("sim {} | started {}/{}, riding {}, finished {} | empty stations {}, full {}",
+                            format(simNow), nextTrip, schedule.size(), nextTrip - finished, finished,
+                            snapshot.emptyStations(), snapshot.fullStations());
                 }
             }
         }
