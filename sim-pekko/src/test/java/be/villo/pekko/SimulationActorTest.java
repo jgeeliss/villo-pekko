@@ -44,7 +44,7 @@ class SimulationActorTest {
     }
 
     /**
-     * 20 stations, 300 rush-hour trips in 30 simulated minutes. At 60,000x that is about 30 ms
+     * 20 stations, 300 rush-hour trips in 30 simulated minutes. At 60.000x that is about 30 ms
      * of real time; the test allows 20 s before failing.
      */
     @Test

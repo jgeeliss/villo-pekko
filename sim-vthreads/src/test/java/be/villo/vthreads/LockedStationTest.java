@@ -11,7 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class LockedStationTest {
 
     /**
-     * 10,000 virtual threads use one station at the same time: half try to rent, half try to
+     * 10.000 virtual threads use one station at the same time: half try to rent, half try to
      * return. With the lock, no rent or return is lost: the final count matches exactly what
      * the threads report.
      *
@@ -26,8 +26,8 @@ class LockedStationTest {
         AtomicInteger rented = new AtomicInteger();
         AtomicInteger returned = new AtomicInteger();
 
-        // One new virtual thread per submitted task. Creating 10,000 of them is cheap. A platform
-        // thread reserves about 1 MB for its stack, so 10,000 of those would reserve about 10 GB.
+        // One new virtual thread per submitted task. Creating 10.000 of them is cheap. A platform
+        // thread reserves about 1 MB for its stack, so 10.000 of those would reserve about 10 GB.
         // try-with-resources: close() waits until every task has finished.
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
             for (int i = 0; i < 10_000; i++) {

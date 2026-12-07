@@ -14,6 +14,7 @@
         <module>domain</module>
         <module>sim-pekko</module>
         <module>sim-vthreads</module>
+        <module>benchmarks</module>
     </modules>
 
     <properties>
@@ -32,6 +33,11 @@
             <dependency>
                 <groupId>be.villo</groupId>
                 <artifactId>domain</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>be.villo</groupId>
+                <artifactId>sim-vthreads</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

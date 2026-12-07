@@ -19,7 +19,7 @@ public record SimulationConfig(long seed, int stationCount, double cityRadiusMet
                                Duration departureTimeWindow, Duration tick, TimeScale timeScale) {
 
     /**
-     * 100 stations within 4 km, 2,000 trips over a 3-hour morning, 1-minute ticks,
+     * 100 stations within 4 km, 2.000 trips over a 3-hour morning, 1-minute ticks,
      * 10 simulated minutes per real second (so a run takes about 20-35 real seconds).
      */
     public static SimulationConfig defaults() {
