@@ -67,11 +67,11 @@ mvn clean install
 
 ```bash
 mvn install -DskipTests                                  # once, so sim-pekko finds domain
-mvn -pl sim-pekko exec:java                              # rush hour (the default)
-mvn -pl sim-pekko exec:java "-Dexec.args=UNIFORM"
-mvn -pl sim-vthreads exec:java                           # the same, with virtual threads
-mvn -pl sim-vthreads exec:java "-Dexec.args=UNIFORM"
-mvn -pl benchmarks exec:java                             # throughput benchmark (H1, H2)
+mvn -q -pl sim-pekko exec:java                           # rush hour (the default)
+mvn -q -pl sim-pekko exec:java "-Dexec.args=UNIFORM"
+mvn -q -pl sim-vthreads exec:java                        # the same, with virtual threads
+mvn -q -pl sim-vthreads exec:java "-Dexec.args=UNIFORM"
+mvn -q -pl benchmarks exec:java                          # throughput benchmark (H1, H2)
 ```
 
 While it runs, each version logs a progress line every 10 simulated minutes (about once a second):
