@@ -13,12 +13,15 @@
     <artifactId>benchmarks</artifactId>
     <name>Villo benchmarks</name>
 
-    <!-- Will depend on both simulations, so one runner can measure the same workload on each.
-         For now only the virtual-threads side is measured. -->
+    <!-- Depends on both simulations, so one runner can measure the same workload on each. -->
     <dependencies>
         <dependency>
             <groupId>be.villo</groupId>
             <artifactId>domain</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>be.villo</groupId>
+            <artifactId>sim-pekko</artifactId>
         </dependency>
         <dependency>
             <groupId>be.villo</groupId>
@@ -33,6 +36,13 @@
                 <artifactId>exec-maven-plugin</artifactId>
                 <configuration>
                     <mainClass>be.villo.benchmarks.BenchmarkMain</mainClass>
+                    <!-- Use our own logging config (see logback-benchmarks.xml for why) -->
+                    <systemProperties>
+                        <systemProperty>
+                            <key>logback.configurationFile</key>
+                            <value>logback-benchmarks.xml</value>
+                        </systemProperty>
+                    </systemProperties>
                 </configuration>
             </plugin>
         </plugins>

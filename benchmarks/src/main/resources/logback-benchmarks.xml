@@ -1,0 +1,14 @@
+<!-- The benchmarks' own logging config. Not named logback.xml: sim-pekko and sim-vthreads each
+     have one on the classpath already, and Logback complains when it finds several.
+     WARN, so Pekko's start and stop messages do not mix with the results. -->
+<configuration>
+    <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>%d{HH:mm:ss.SSS} %-5level [%thread] %logger{20} - %msg%n</pattern>
+        </encoder>
+    </appender>
+
+    <root level="WARN">
+        <appender-ref ref="STDOUT"/>
+    </root>
+</configuration>

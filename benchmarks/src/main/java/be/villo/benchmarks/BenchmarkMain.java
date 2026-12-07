@@ -8,7 +8,12 @@ import be.villo.domain.ScheduledTrip;
 import be.villo.domain.Station;
 import be.villo.domain.Trip;
 import be.villo.domain.TripSchedule;
+import be.villo.pekko.StationActor;
 import be.villo.vthreads.LockedStation;
+import org.apache.pekko.actor.typed.ActorRef;
+import org.apache.pekko.actor.typed.ActorSystem;
+import org.apache.pekko.actor.typed.Behavior;
+import org.apache.pekko.actor.typed.javadsl.Behaviors;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -16,6 +21,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -29,16 +35,18 @@ import java.util.concurrent.Future;
  *
  * Unlike the simulation, nobody rides: every worker does its trips back to back, as fast as
  * it can. Per trip it rents a bike at the origin and returns it at the destination: two
- * operations. So the run measures only the concurrency mechanism (here: a lock per station),
- * not the clock or the riding time.
- *
- * For now only the virtual-threads version is measured.
+ * operations. So the run measures only the concurrency mechanism, not the clock or the riding
+ * time:
+ *   - virtual threads: one thread per worker, one operation is a call on a LockedStation;
+ *   - Pekko: one ThroughputWorker actor per worker, one operation is a message round trip
+ *     to a StationActor.
+ * Both use the same stations, the same trips and the same number of workers.
  */
 public final class BenchmarkMain {
 
     private static final long SEED = 42;
     private static final int STATIONS = 100;
-    /** Concurrent workers: one virtual thread each. */
+    /** Concurrent workers: one virtual thread or one actor each. */
     private static final int WORKERS = 1_000;
     private static final int TRIPS_PER_WORKER = 1_000;
     /**
@@ -53,23 +61,81 @@ public final class BenchmarkMain {
     }
 
     public static void main(String[] args) throws InterruptedException, ExecutionException {
-        System.out.printf("Throughput (virtual threads): %d stations, %d workers x %d trips, %d CPUs, Java %s%n",
+        System.out.printf("Throughput: %d stations, %d workers x %d trips, %d CPUs, Java %s%n",
                 STATIONS, WORKERS, TRIPS_PER_WORKER, Runtime.getRuntime().availableProcessors(), Runtime.version());
+        System.out.printf("%-10s %18s %18s%n", "scenario", "Pekko ops/s", "vthreads ops/s");
         // UNIFORM spreads the operations over all stations (H1). RUSH_HOUR sends 80% of the
-        // returns to 3 central stations, so 40% of all operations hit 3 locks (H2: contention).
+        // returns to 3 central stations, so 40% of all operations hit 3 stations: the same
+        // 3 mailboxes or the same 3 locks (H2: contention).
         for (Scenario scenario : Scenario.values()) {
-            System.out.printf(Locale.ROOT, "%-10s %,14.0f ops/s%n", scenario, virtualThreads(scenario));
+            System.out.printf(Locale.ROOT, "%-10s %,18.0f %,18.0f%n",
+                    scenario, pekko(scenario), virtualThreads(scenario));
         }
     }
 
-    /** One run: returns the number of operations per second. */
+    // ---- Pekko ----
+
+    /** One run with actors: returns the number of operations per second. */
+    private static double pekko(Scenario scenario) {
+        List<Station> stationList = bigStations();
+        List<Trip> trips = trips(scenario, stationList);
+
+        // The same bridge as PekkoSimulation: the guardian completes the future with the
+        // measured wall time, and this thread waits for it.
+        CompletableFuture<Long> wallNanos = new CompletableFuture<>();
+        ActorSystem<ThroughputWorker.Done> system =
+                ActorSystem.create(coordinator(stationList, trips, wallNanos), "throughput");
+        system.getWhenTerminated().toCompletableFuture().join();
+        return operations(trips) / (wallNanos.join() / 1e9);
+    }
+
+    /**
+     * The guardian: spawns a StationActor per station, then starts the clock and spawns the
+     * workers, and stops the clock when the last worker reports Done.
+     */
+    private static Behavior<ThroughputWorker.Done> coordinator(List<Station> stationList, List<Trip> trips,
+                                                               CompletableFuture<Long> wallNanos) {
+        return Behaviors.setup(context -> {
+            Map<String, ActorRef<StationActor.Command>> refs = new HashMap<>();
+            for (Station station : stationList) {
+                refs.put(station.id(), context.spawn(StationActor.create(station), "station-" + station.id()));
+            }
+            Map<String, ActorRef<StationActor.Command>> stations = Map.copyOf(refs);
+
+            // Like the virtual-threads run, the time includes creating the workers.
+            long start = System.nanoTime();
+            for (int w = 0; w < WORKERS; w++) {
+                context.spawn(ThroughputWorker.create(plan(trips, w), stations, context.getSelf()), "worker-" + w);
+            }
+
+            // The guardian's own counters. Arrays, because a lambda can only use local variables
+            // that never change; only this actor's message handling touches them.
+            int[] done = {0};
+            int[] failures = {0};
+            return Behaviors.receive((ctx, finished) -> {
+                failures[0] += finished.failures();
+                if (++done[0] < WORKERS) {
+                    return Behaviors.same();
+                }
+                long wall = System.nanoTime() - start;
+                if (failures[0] > 0) {
+                    wallNanos.completeExceptionally(
+                            new IllegalStateException(failures[0] + " operations failed: a station ran empty or full"));
+                } else {
+                    wallNanos.complete(wall);
+                }
+                ctx.getSystem().terminate();
+                return Behaviors.stopped();
+            });
+        });
+    }
+
+    // ---- Virtual threads ----
+
+    /** One run with virtual threads: returns the number of operations per second. */
     private static double virtualThreads(Scenario scenario) throws InterruptedException, ExecutionException {
         List<Station> stationList = bigStations();
-        CityMap map = CityMap.of(stationList);
-        // The same origins and destinations as a simulation of this scenario would use; only
-        // the departure times are ignored.
-        List<Trip> trips = TripSchedule.generate(scenario, map, WORKERS * TRIPS_PER_WORKER, Duration.ofHours(1), SEED)
-                .stream().map(ScheduledTrip::trip).toList();
+        List<Trip> trips = trips(scenario, stationList);
         Map<String, LockedStation> stations = new HashMap<>();
         for (Station station : stationList) {
             stations.put(station.id(), new LockedStation(station));
@@ -80,8 +146,7 @@ public final class BenchmarkMain {
         // One virtual thread per worker; close() waits until every worker is done.
         try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
             for (int w = 0; w < WORKERS; w++) {
-                // Each worker gets its own slice of the trips.
-                List<Trip> plan = trips.subList(w * TRIPS_PER_WORKER, (w + 1) * TRIPS_PER_WORKER);
+                List<Trip> plan = plan(trips, w);
                 workers.add(executor.submit(() -> {
                     for (Trip trip : plan) {
                         // With CAPACITY this never fails; if it does, the numbers would be wrong.
@@ -98,8 +163,29 @@ public final class BenchmarkMain {
             worker.get();
         }
 
-        long operations = 2L * trips.size(); // one rent and one return per trip
-        return operations / (wallNanos / 1e9);
+        return operations(trips) / (wallNanos / 1e9);
+    }
+
+    // ---- Shared by both Pekko & VT ----
+
+    /**
+     * The same origins and destinations as a simulation of this scenario would use; only the
+     * departure times are ignored.
+     */
+    private static List<Trip> trips(Scenario scenario, List<Station> stations) {
+        return TripSchedule.generate(scenario, CityMap.of(stations), WORKERS * TRIPS_PER_WORKER,
+                        Duration.ofHours(1), SEED)
+                .stream().map(ScheduledTrip::trip).toList();
+    }
+
+    /** Worker w gets its own slice of the trips. */
+    private static List<Trip> plan(List<Trip> trips, int w) {
+        return trips.subList(w * TRIPS_PER_WORKER, (w + 1) * TRIPS_PER_WORKER);
+    }
+
+    /** One rent and one return per trip. */
+    private static long operations(List<Trip> trips) {
+        return 2L * trips.size();
     }
 
     /**
