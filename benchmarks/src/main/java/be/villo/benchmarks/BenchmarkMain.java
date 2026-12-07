@@ -46,6 +46,10 @@ import java.util.concurrent.Future;
  *
  * Per scenario and model we run one warm-up run, then RUNS measured runs, all in the same JVM. The
  * table shows the median of the measured runs, and their range (lowest to highest).
+ *
+ * Besides throughput, every operation's latency is measured: how long one rent or return
+ * takes, including waiting (for the lock, or in the station's mailbox). The table shows
+ * p50 (half of the operations are faster) and p99 (the slowest 1% take at least this long).
  */
 public final class BenchmarkMain {
 
@@ -67,10 +71,13 @@ public final class BenchmarkMain {
     /** Measured runs per scenario and model, after the warm-up run. Odd, so the median is one run. */
     private static final int RUNS = 5;
 
-    /** One run of one model: returns the operations per second. The label is for the log. */
+    /** One run of one model. The label is for the log. */
     private interface Run {
-        double run(String label) throws InterruptedException, ExecutionException;
+        RunResult run(String label) throws InterruptedException, ExecutionException;
     }
+
+    /** What one run measured: operations per second, and the p50 and p99 latency. */
+    private record RunResult(double opsPerSecond, long p50Nanos, long p99Nanos) {}
 
     private BenchmarkMain() {
     }
@@ -89,8 +96,8 @@ public final class BenchmarkMain {
         // returns to 3 central stations, so 40% of all operations hit 3 stations: the same
         // 3 mailboxes or the same 3 locks (H2: contention).
         // Every run logs a line when it is done; the table comes at the end.
-        StringBuilder table = new StringBuilder("%n%-10s %-9s %14s %24s%n".formatted(
-                "scenario", "model", "median ops/s", "range ops/s"));
+        StringBuilder table = new StringBuilder("%n%-10s %-9s %14s %24s %10s %10s%n".formatted(
+                "scenario", "model", "median ops/s", "range ops/s", "p50 (us)", "p99 (us)"));
         for (Scenario scenario : Scenario.values()) {
             // Generating a million trips takes a few seconds, so do it once per scenario.
             // Every run gets the same trips, but fresh stations (a run changes their counts).
@@ -104,46 +111,58 @@ public final class BenchmarkMain {
     }
 
     /**
-     * One warm-up run, then RUNS measured runs; returns the measured ops/s, sorted.
+     * One warm-up run, then RUNS measured runs; returns the measured runs.
      *
      * Why a warm-up: the JVM starts by interpreting the code and only compiles the parts that
      * run often (the JIT compiler). The first run is slower for that reason alone, so it is
      * logged but not counted.
      */
-    private static List<Double> measure(Run run) throws InterruptedException, ExecutionException {
+    private static List<RunResult> measure(Run run) throws InterruptedException, ExecutionException {
         System.gc(); // start from a similar heap, so garbage from the previous run does not count
         run.run("warm-up");
-        List<Double> measured = new ArrayList<>(RUNS);
+        List<RunResult> measured = new ArrayList<>(RUNS);
         for (int i = 1; i <= RUNS; i++) {
             System.gc();
             measured.add(run.run("run " + i + "/" + RUNS));
         }
-        measured.sort(null); // natural order: lowest first
         return measured;
     }
 
     /**
      * One line of the table. The median (the middle run) is less sensitive to one unlucky run
-     * than the average; the range shows how much the runs differ.
+     * than the average; the range shows how much the runs differ. Each column takes its own
+     * median: the run with the median ops/s need not be the run with the median p99.
      */
-    private static String row(Scenario scenario, String model, List<Double> sorted) {
-        return String.format(Numbers.FORMAT, "%-10s %-9s %,14.0f %,11.0f - %,10.0f%n",
-                scenario, model, sorted.get(sorted.size() / 2), sorted.getFirst(), sorted.getLast());
+    private static String row(Scenario scenario, String model, List<RunResult> runs) {
+        List<Double> ops = runs.stream().map(RunResult::opsPerSecond).sorted().toList();
+        return String.format(Numbers.FORMAT, "%-10s %-9s %,14.0f %,11.0f - %,10.0f %,10.1f %,10.1f%n",
+                scenario, model, median(ops), ops.getFirst(), ops.getLast(),
+                median(runs.stream().map(r -> r.p50Nanos() / 1e3).sorted().toList()),
+                median(runs.stream().map(r -> r.p99Nanos() / 1e3).sorted().toList()));
+    }
+
+    /** The middle value of a sorted list (RUNS is odd, so there is exactly one). */
+    private static double median(List<Double> sorted) {
+        return sorted.get(sorted.size() / 2);
     }
 
     // ---- Pekko ----
 
-    /** One run with actors: returns the number of operations per second. */
-    private static double pekko(Scenario scenario, List<Trip> trips, String label) {
+    /** One run with actors. */
+    private static RunResult pekko(Scenario scenario, List<Trip> trips, String label) {
         List<Station> stationList = bigStations();
 
-        // The same bridge as PekkoSimulation: the guardian completes the future with the
-        // measured wall time, and this thread waits for it.
-        CompletableFuture<Long> wallNanos = new CompletableFuture<>();
+        // The same bridge as PekkoSimulation: the guardian completes the future with what it
+        // measured, and this thread waits for it.
+        CompletableFuture<Measured> measured = new CompletableFuture<>();
         ActorSystem<ThroughputWorker.Done> system =
-                ActorSystem.create(coordinator(stationList, trips, wallNanos), "throughput");
+                ActorSystem.create(coordinator(stationList, trips, measured), "throughput");
         system.getWhenTerminated().toCompletableFuture().join();
-        return opsPerSecond("Pekko", scenario, label, trips, wallNanos.join());
+        return result("Pekko", scenario, label, trips, measured.join().wallNanos(), measured.join().latencies());
+    }
+
+    /** What the Pekko coordinator hands back: the wall time and every worker's latencies. */
+    private record Measured(long wallNanos, List<Latencies> latencies) {
     }
 
     /**
@@ -151,7 +170,7 @@ public final class BenchmarkMain {
      * workers, and stops the clock when the last worker reports Done.
      */
     private static Behavior<ThroughputWorker.Done> coordinator(List<Station> stationList, List<Trip> trips,
-                                                               CompletableFuture<Long> wallNanos) {
+                                                               CompletableFuture<Measured> measured) {
         return Behaviors.setup(context -> {
             Map<String, ActorRef<StationActor.Command>> refs = new HashMap<>();
             for (Station station : stationList) {
@@ -165,21 +184,22 @@ public final class BenchmarkMain {
                 context.spawn(ThroughputWorker.create(plan(trips, w), stations, context.getSelf()), "worker-" + w);
             }
 
-            // The guardian's own counters. Arrays, because a lambda can only use local variables
-            // that never change; only this actor's message handling touches them.
-            int[] done = {0};
+            // The guardian's own state, only touched by its own message handling. The counter is
+            // an array because a lambda can only use local variables that never change.
+            List<Latencies> latencies = new ArrayList<>(WORKERS);
             int[] failures = {0};
             return Behaviors.receive((ctx, finished) -> {
                 failures[0] += finished.failures();
-                if (++done[0] < WORKERS) {
+                latencies.add(finished.latencies());
+                if (latencies.size() < WORKERS) {
                     return Behaviors.same();
                 }
                 long wall = System.nanoTime() - start;
                 if (failures[0] > 0) {
-                    wallNanos.completeExceptionally(
+                    measured.completeExceptionally(
                             new IllegalStateException(failures[0] + " operations failed: a station ran empty or full"));
                 } else {
-                    wallNanos.complete(wall);
+                    measured.complete(new Measured(wall, latencies));
                 }
                 ctx.getSystem().terminate();
                 return Behaviors.stopped();
@@ -189,8 +209,8 @@ public final class BenchmarkMain {
 
     // ---- Virtual threads ----
 
-    /** One run with virtual threads: returns the number of operations per second. */
-    private static double virtualThreads(Scenario scenario, List<Trip> trips, String label)
+    /** One run with virtual threads. */
+    private static RunResult virtualThreads(Scenario scenario, List<Trip> trips, String label)
             throws InterruptedException, ExecutionException {
         List<Station> stationList = bigStations();
         Map<String, LockedStation> stations = new HashMap<>();
@@ -199,15 +219,27 @@ public final class BenchmarkMain {
         }
 
         List<Future<?>> workers = new ArrayList<>(WORKERS);
+        // One recorder per worker, so recording needs no lock (see Latencies).
+        List<Latencies> latencies = new ArrayList<>(WORKERS);
         long start = System.nanoTime();
         // One virtual thread per worker; close() waits until every worker is done.
         try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
             for (int w = 0; w < WORKERS; w++) {
                 List<Trip> plan = plan(trips, w);
+                Latencies recorder = new Latencies();
+                latencies.add(recorder);
                 workers.add(executor.submit(() -> {
                     for (Trip trip : plan) {
-                        // With CAPACITY this never fails; if it does, the numbers would be wrong.
-                        if (!stations.get(trip.originId()).tryRent() || !stations.get(trip.destinationId()).tryReturn()) {
+                        // Each call is timed on its own, including any time spent waiting for
+                        // the station's lock. With CAPACITY it never fails; if it does, the
+                        // numbers would be wrong.
+                        long t0 = System.nanoTime();
+                        boolean rented = stations.get(trip.originId()).tryRent();
+                        long t1 = System.nanoTime();
+                        boolean returned = stations.get(trip.destinationId()).tryReturn();
+                        recorder.add(t1 - t0);
+                        recorder.add(System.nanoTime() - t1);
+                        if (!rented || !returned) {
                             throw new IllegalStateException("a station ran empty or full");
                         }
                     }
@@ -220,7 +252,7 @@ public final class BenchmarkMain {
             worker.get();
         }
 
-        return opsPerSecond("vthreads", scenario, label, trips, wallNanos);
+        return result("vthreads", scenario, label, trips, wallNanos, latencies);
     }
 
     // ---- Shared by both Pekko & VT ----
@@ -240,14 +272,18 @@ public final class BenchmarkMain {
         return trips.subList(w * TRIPS_PER_WORKER, (w + 1) * TRIPS_PER_WORKER);
     }
 
-    /** Operations per second of one run, and a log line with how it went. */
-    private static double opsPerSecond(String model, Scenario scenario, String label, List<Trip> trips,
-                                       long wallNanos) {
+    /** The result of one run, and a log line with how it went. */
+    private static RunResult result(String model, Scenario scenario, String label, List<Trip> trips,
+                                    long wallNanos, List<Latencies> latencies) {
         long operations = 2L * trips.size(); // one rent and one return per trip
         double opsPerSecond = operations / (wallNanos / 1e9);
-        log.info(String.format(Numbers.FORMAT, "%s, %s, %s: %,d operations in %.2f s = %,.0f ops/s",
-                model, scenario, label, operations, wallNanos / 1e9, opsPerSecond));
-        return opsPerSecond;
+        long[] sorted = Latencies.mergeSorted(latencies);
+        RunResult result = new RunResult(opsPerSecond,
+                Latencies.percentile(sorted, 0.50), Latencies.percentile(sorted, 0.99));
+        log.info(String.format(Numbers.FORMAT, "%s, %s, %s: %,d operations in %.2f s = %,.0f ops/s, p50 %,.1f us, p99 %,.1f us",
+                model, scenario, label, operations, wallNanos / 1e9, opsPerSecond,
+                result.p50Nanos() / 1e3, result.p99Nanos() / 1e3));
+        return result;
     }
 
     /**

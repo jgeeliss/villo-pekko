@@ -21,7 +21,8 @@ import java.util.Map;
  * on a LockedStation (take the lock, change the count, release the lock). Here, one operation
  * is a message round trip: the request goes into the station's mailbox, the station handles
  * it when it gets its turn, and the reply goes into this worker's mailbox. That round trip is
- * what the benchmark measures.
+ * what the benchmark measures, and also the latency the worker records per operation: from
+ * sending the request until the reply arrives.
  *
  * Like CyclistActor, but without the clock: no timers, no re-routing (in the benchmark no
  * station ever runs empty or full).
@@ -43,8 +44,10 @@ final class ThroughputWorker extends AbstractBehavior<ThroughputWorker.Command> 
      * Sent to the coordinator when all trips are done; the worker stops right after.
      * failures: operations that did not succeed. Should always be 0: if not, a station ran
      * empty or full, and the run did not measure what it should.
+     * latencies: one per operation. Handed over in the message: after Done the worker stops,
+     * so the coordinator is the only one left using them.
      */
-    record Done(int failures) {}
+    record Done(int failures, Latencies latencies) {}
 
     // ---- Actor state ----
 
@@ -57,6 +60,9 @@ final class ThroughputWorker extends AbstractBehavior<ThroughputWorker.Command> 
     /** Index in the plan of the current trip. */
     private int index;
     private int failures;
+    private final Latencies latencies = new Latencies();
+    /** When the request now waiting for a reply was sent (System.nanoTime). */
+    private long sentAt;
 
     // ---- Creating the actor ----
 
@@ -91,22 +97,25 @@ final class ThroughputWorker extends AbstractBehavior<ThroughputWorker.Command> 
     }
 
     private Behavior<Command> onRentReply(RentReply reply) {
+        latencies.add(System.nanoTime() - sentAt);
         if (!(reply.result() instanceof StationActor.Rented)) {
             failures++;
         }
         // Go on with the return even after a failed rent: the failure is counted, and the
         // coordinator rejects the whole run at the end.
+        sentAt = System.nanoTime();
         stations.get(plan.get(index).destinationId()).tell(new StationActor.ReturnBike(returnAdapter));
         return this;
     }
 
     private Behavior<Command> onReturnReply(ReturnReply reply) {
+        latencies.add(System.nanoTime() - sentAt);
         if (!(reply.result() instanceof StationActor.Docked)) {
             failures++;
         }
         index++;
         if (index == plan.size()) {
-            coordinator.tell(new Done(failures));
+            coordinator.tell(new Done(failures, latencies));
             return Behaviors.stopped();
         }
         sendRent();
@@ -116,6 +125,7 @@ final class ThroughputWorker extends AbstractBehavior<ThroughputWorker.Command> 
     // ---- Helpers ----
 
     private void sendRent() {
+        sentAt = System.nanoTime();
         stations.get(plan.get(index).originId()).tell(new StationActor.RentBike(rentAdapter));
     }
 }
