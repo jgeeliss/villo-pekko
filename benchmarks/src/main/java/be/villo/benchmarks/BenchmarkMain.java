@@ -14,6 +14,7 @@ import org.apache.pekko.actor.typed.ActorRef;
 import org.apache.pekko.actor.typed.ActorSystem;
 import org.apache.pekko.actor.typed.Behavior;
 import org.apache.pekko.actor.typed.javadsl.Behaviors;
+import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.time.Duration;
@@ -22,6 +23,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.EnumMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -44,6 +46,9 @@ import java.util.concurrent.Future;
  * Both use the same stations, the same trips and the same number of workers.
  */
 public final class BenchmarkMain {
+
+    /** Progress while the benchmark runs; the totals are printed as a table at the end. */
+    private static final Logger log = LoggerFactory.getLogger(BenchmarkMain.class);
 
     private static final long SEED = 42;
     private static final int STATIONS = 100;
@@ -69,13 +74,22 @@ public final class BenchmarkMain {
 
         System.out.printf("Throughput: %d stations, %d workers x %d trips, %d CPUs, Java %s%n",
                 STATIONS, WORKERS, TRIPS_PER_WORKER, Runtime.getRuntime().availableProcessors(), Runtime.version());
-        System.out.printf("%-10s %18s %18s%n", "scenario", "Pekko ops/s", "vthreads ops/s");
+
         // UNIFORM spreads the operations over all stations (H1). RUSH_HOUR sends 80% of the
         // returns to 3 central stations, so 40% of all operations hit 3 stations: the same
         // 3 mailboxes or the same 3 locks (H2: contention).
+        // Every run logs a line when it starts and when it is done; the table comes at the end.
+        Map<Scenario, Double> pekko = new EnumMap<>(Scenario.class);
+        Map<Scenario, Double> virtualThreads = new EnumMap<>(Scenario.class);
+        for (Scenario scenario : Scenario.values()) {
+            pekko.put(scenario, pekko(scenario));
+            virtualThreads.put(scenario, virtualThreads(scenario));
+        }
+
+        System.out.printf("%n%-10s %18s %18s%n", "scenario", "Pekko ops/s", "vthreads ops/s");
         for (Scenario scenario : Scenario.values()) {
             System.out.printf(Locale.ROOT, "%-10s %,18.0f %,18.0f%n",
-                    scenario, pekko(scenario), virtualThreads(scenario));
+                    scenario, pekko.get(scenario), virtualThreads.get(scenario));
         }
     }
 
@@ -83,6 +97,7 @@ public final class BenchmarkMain {
 
     /** One run with actors: returns the number of operations per second. */
     private static double pekko(Scenario scenario) {
+        log.info("Pekko, {}: starting", scenario);
         List<Station> stationList = bigStations();
         List<Trip> trips = trips(scenario, stationList);
 
@@ -92,7 +107,7 @@ public final class BenchmarkMain {
         ActorSystem<ThroughputWorker.Done> system =
                 ActorSystem.create(coordinator(stationList, trips, wallNanos), "throughput");
         system.getWhenTerminated().toCompletableFuture().join();
-        return operations(trips) / (wallNanos.join() / 1e9);
+        return opsPerSecond("Pekko", scenario, trips, wallNanos.join());
     }
 
     /**
@@ -140,6 +155,7 @@ public final class BenchmarkMain {
 
     /** One run with virtual threads: returns the number of operations per second. */
     private static double virtualThreads(Scenario scenario) throws InterruptedException, ExecutionException {
+        log.info("Virtual threads, {}: starting", scenario);
         List<Station> stationList = bigStations();
         List<Trip> trips = trips(scenario, stationList);
         Map<String, LockedStation> stations = new HashMap<>();
@@ -169,7 +185,7 @@ public final class BenchmarkMain {
             worker.get();
         }
 
-        return operations(trips) / (wallNanos / 1e9);
+        return opsPerSecond("Virtual threads", scenario, trips, wallNanos);
     }
 
     // ---- Shared by both Pekko & VT ----
@@ -189,9 +205,13 @@ public final class BenchmarkMain {
         return trips.subList(w * TRIPS_PER_WORKER, (w + 1) * TRIPS_PER_WORKER);
     }
 
-    /** One rent and one return per trip. */
-    private static long operations(List<Trip> trips) {
-        return 2L * trips.size();
+    /** Operations per second of one run, and a log line with how it went. */
+    private static double opsPerSecond(String model, Scenario scenario, List<Trip> trips, long wallNanos) {
+        long operations = 2L * trips.size(); // one rent and one return per trip
+        double opsPerSecond = operations / (wallNanos / 1e9);
+        log.info(String.format(Locale.ROOT, "%s, %s: done, %,d operations in %.2f s = %,.0f ops/s",
+                model, scenario, operations, wallNanos / 1e9, opsPerSecond));
+        return opsPerSecond;
     }
 
     /**
