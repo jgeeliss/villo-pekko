@@ -43,7 +43,7 @@ public record SimulationConfig(long seed, int stationCount, double cityRadiusMet
     /** One line for the console, printed before a run. */
     @Override
     public String toString() {
-        return "%d stations, %d trips over %s (simulated), tick %s, speedup %.0fx".formatted(
+        return String.format(Numbers.FORMAT, "%d stations, %,d trips over %s (simulated), tick %s, speedup %,.0fx",
                 stationCount, trips, departureTimeWindow, tick, timeScale.speedup());
     }
 }

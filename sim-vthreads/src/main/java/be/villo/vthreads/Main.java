@@ -1,5 +1,6 @@
 package be.villo.vthreads;
 
+import be.villo.domain.Numbers;
 import be.villo.domain.Scenario;
 import be.villo.domain.SimulationConfig;
 import be.villo.domain.SimulationResult;
@@ -23,6 +24,6 @@ public class Main {
         long start = System.nanoTime();
         SimulationResult result = VirtualThreadSimulation.run(config, scenario);
         System.out.println(result.summary());
-        System.out.printf("Real time: %.1f s%n", (System.nanoTime() - start) / 1e9);
+        System.out.printf(Numbers.FORMAT, "Real time: %.1f s%n", (System.nanoTime() - start) / 1e9);
     }
 }

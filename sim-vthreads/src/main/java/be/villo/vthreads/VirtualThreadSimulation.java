@@ -1,6 +1,7 @@
 package be.villo.vthreads;
 
 import be.villo.domain.CityMap;
+import be.villo.domain.Numbers;
 import be.villo.domain.Scenario;
 import be.villo.domain.ScheduledTrip;
 import be.villo.domain.SimulationConfig;
@@ -123,13 +124,14 @@ public final class VirtualThreadSimulation {
                 // getCount() is what the latch still waits for, so finished = trips - getCount().
                 if (k % LOG_EVERY_TICKS == 0) {
                     long finished = schedule.size() - tripsDone.getCount();
-                    log.info("sim {} | started {}/{}, riding {}, finished {} | empty stations {}, full {}",
+                    log.info(String.format(Numbers.FORMAT,
+                            "sim %s | started %,d/%,d, riding %,d, finished %,d | empty stations %d, full %d",
                             format(simNow), nextTrip, schedule.size(), nextTrip - finished, finished,
-                            snapshot.emptyStations(), snapshot.fullStations());
+                            snapshot.emptyStations(), snapshot.fullStations()));
                 }
             }
         }
-        log.info("sim {} | all {} trips finished", format(simNow), schedule.size());
+        log.info(String.format(Numbers.FORMAT, "sim %s | all %,d trips finished", format(simNow), schedule.size()));
 
         synchronized (stats) {
             // A cyclist that crashed counted down without recording an outcome. Its exception

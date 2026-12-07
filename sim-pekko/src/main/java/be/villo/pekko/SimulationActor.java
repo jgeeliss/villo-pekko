@@ -1,6 +1,7 @@
 package be.villo.pekko;
 
 import be.villo.domain.CityMap;
+import be.villo.domain.Numbers;
 import be.villo.domain.ScheduledTrip;
 import be.villo.domain.SimulationResult;
 import be.villo.domain.SimulationStats;
@@ -232,9 +233,10 @@ public class SimulationActor extends AbstractBehavior<SimulationActor.Command> {
             return;
         }
         int finished = stats.tripsRecorded();
-        getContext().getLog().info("sim {} | started {}/{}, riding {}, finished {} | empty stations {}, full {}",
+        getContext().getLog().info(String.format(Numbers.FORMAT,
+                "sim %s | started %,d/%,d, riding %,d, finished %,d | empty stations %d, full %d",
                 format(snapshot.simTime()), nextTrip, schedule.size(), nextTrip - finished, finished,
-                snapshot.emptyStations(), snapshot.fullStations());
+                snapshot.emptyStations(), snapshot.fullStations()));
     }
 
     /** 80 simulated minutes becomes "1h20m". */
@@ -253,7 +255,8 @@ public class SimulationActor extends AbstractBehavior<SimulationActor.Command> {
         // Stop the clock: no Tick may arrive after we stop. Pekko would also cancel the timer when
         // the actor stops, but cancelling here makes the intent clear.
         timers.cancelAll();
-        getContext().getLog().info("sim {} | all {} trips finished", format(simNow), schedule.size());
+        getContext().getLog().info(String.format(Numbers.FORMAT,
+                "sim %s | all %,d trips finished", format(simNow), schedule.size()));
         replyTo.tell(stats.result());
         return Behaviors.stopped();
     }

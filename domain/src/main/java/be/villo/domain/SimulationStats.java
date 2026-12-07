@@ -104,14 +104,14 @@ public final class SimulationStats {
         /** a small table for the console, printed by Main after a run. */
         @Override
         public String toString() {
-            return """
-                    trips:              %d
-                      completed:        %d (of which re-routed: %d)
-                      failed, no bike:  %d
-                      failed, no dock:  %d
+            return String.format(Numbers.FORMAT, """
+                    trips:              %,d
+                      completed:        %,d (of which re-routed: %,d)
+                      failed, no bike:  %,d
+                      failed, no dock:  %,d
                     ride time (sim):    median %s, p99 %s
                     empty stations:     max %d, avg %.1f
-                    full stations:      max %d, avg %.1f""".formatted(
+                    full stations:      max %d, avg %.1f""",
                     trips, completed, rerouted, failedNoBike, failedNoDock,
                     format(medianRideTime), format(p99RideTime),
                     maxEmpty, avgEmpty, maxFull, avgFull);
