@@ -64,6 +64,12 @@ public final class BenchmarkMain {
      * measures; here they would only add noise.)
      */
     private static final int CAPACITY = 10_000_000;
+    /**
+     * How every number is printed: the Belgian way, with periods between thousands and a
+     * comma for decimals (1.000.000 and 0,54). Fixed, so the output looks the same on every
+     * machine, whatever its own language settings.
+     */
+    private static final Locale NUMBERS = Locale.forLanguageTag("nl-BE");
     /** Measured runs per scenario and model, after the warm-up run. Odd, so the median is one run. */
     private static final int RUNS = 5;
 
@@ -81,7 +87,7 @@ public final class BenchmarkMain {
         // warning that it had to hold that message back and "replay" it.
         LoggerFactory.getILoggerFactory();
 
-        System.out.printf("Throughput: %d stations, %d workers x %d trips, 1 warm-up + %d runs, %d CPUs, Java %s%n",
+        System.out.printf(NUMBERS, "Throughput: %d stations, %,d workers x %,d trips, 1 warm-up + %d runs, %d CPUs, Java %s%n",
                 STATIONS, WORKERS, TRIPS_PER_WORKER, RUNS,
                 Runtime.getRuntime().availableProcessors(), Runtime.version());
 
@@ -94,7 +100,7 @@ public final class BenchmarkMain {
         for (Scenario scenario : Scenario.values()) {
             // Generating a million trips takes a few seconds, so do it once per scenario.
             // Every run gets the same trips, but fresh stations (a run changes their counts).
-            log.info("{}: generating {} trips", scenario, WORKERS * TRIPS_PER_WORKER);
+            log.info(String.format(NUMBERS, "%s: generating %,d trips", scenario, WORKERS * TRIPS_PER_WORKER));
             List<Trip> trips = trips(scenario);
 
             table.append(row(scenario, "Pekko", measure(label -> pekko(scenario, trips, label))));
@@ -127,7 +133,7 @@ public final class BenchmarkMain {
      * than the average; the range shows how much the runs differ.
      */
     private static String row(Scenario scenario, String model, List<Double> sorted) {
-        return String.format(Locale.ROOT, "%-10s %-9s %,14.0f %,11.0f - %,10.0f%n",
+        return String.format(NUMBERS, "%-10s %-9s %,14.0f %,11.0f - %,10.0f%n",
                 scenario, model, sorted.get(sorted.size() / 2), sorted.getFirst(), sorted.getLast());
     }
 
@@ -245,7 +251,7 @@ public final class BenchmarkMain {
                                        long wallNanos) {
         long operations = 2L * trips.size(); // one rent and one return per trip
         double opsPerSecond = operations / (wallNanos / 1e9);
-        log.info(String.format(Locale.ROOT, "%s, %s, %s: %,d operations in %.2f s = %,.0f ops/s",
+        log.info(String.format(NUMBERS, "%s, %s, %s: %,d operations in %.2f s = %,.0f ops/s",
                 model, scenario, label, operations, wallNanos / 1e9, opsPerSecond));
         return opsPerSecond;
     }
