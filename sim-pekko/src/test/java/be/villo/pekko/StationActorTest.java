@@ -65,4 +65,21 @@ class StationActorTest {
         actor.tell(new StationActor.ReturnBike(probe.ref()));
         probe.expectMessage(new StationActor.StationFull("t2"));
     }
+
+    @Test
+    void truckGetsWhatFits() {
+        // 3 bikes in 5 docks.
+        Station station = new Station("t3", "Test", 0, 0, 5, 3);
+        ActorRef<StationActor.Command> actor = testKit.spawn(StationActor.create(station));
+        TestProbe<StationActor.BikesTaken> taken = testKit.createTestProbe();
+        TestProbe<StationActor.BikesDocked> docked = testKit.createTestProbe();
+
+        // Wants 4, only 3 there.
+        actor.tell(new StationActor.TakeBikes(4, taken.ref()));
+        taken.expectMessage(new StationActor.BikesTaken("t3", 3));
+
+        // Now empty: offers 7, only 5 docks free.
+        actor.tell(new StationActor.DockBikes(7, docked.ref()));
+        docked.expectMessage(new StationActor.BikesDocked("t3", 5));
+    }
 }

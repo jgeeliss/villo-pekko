@@ -36,7 +36,7 @@ public class StationActor extends AbstractBehavior<StationActor.Command> {
      * Every message a StationActor can receive are all sealed lists, so the
      * compiler knows the full protocol and nobody can add a message type elsewhere.
      */
-    public sealed interface Command permits RentBike, ReturnBike, GetStatus {}
+    public sealed interface Command permits RentBike, ReturnBike, GetStatus, TakeBikes, DockBikes {}
 
     /**
      * "Give me a bike." An actor cannot return a value like a method does, so the sender
@@ -51,6 +51,18 @@ public class StationActor extends AbstractBehavior<StationActor.Command> {
 
     /** "How many bikes do you have?" Read-only: the answer is a StationStatus. */
     public record GetStatus(ActorRef<StationStatus> replyTo) implements Command {}
+
+    /**
+     * A rebalancing truck: "give me up to wanted bikes." The answer, BikesTaken, says how many
+     * it got (fewer if the station has fewer, 0 if empty).
+     */
+    public record TakeBikes(int wanted, ActorRef<BikesTaken> replyTo) implements Command {}
+
+    /**
+     * A rebalancing truck: "dock up to offered bikes." The answer, BikesDocked, says how many
+     * fitted; the rest stays on the truck.
+     */
+    public record DockBikes(int offered, ActorRef<BikesDocked> replyTo) implements Command {}
 
     // ---- Replies the actor can give ----
     // Each request has its own sealed reply type with exactly two outcomes. The receiver can
@@ -70,6 +82,13 @@ public class StationActor extends AbstractBehavior<StationActor.Command> {
      * capacity is included so the receiver can tell whether the station is full.
      */
     public record StationStatus(int bikes, int capacity) {}
+
+    /**
+     * Truck replies: not success or failure, but a count, because a truck moves several bikes
+     * and can get part of what it asked for.
+     */
+    public record BikesTaken(String stationId, int count) {}
+    public record BikesDocked(String stationId, int count) {}
 
     // ---- Actor state ----
 
@@ -130,6 +149,8 @@ public class StationActor extends AbstractBehavior<StationActor.Command> {
                 .onMessage(RentBike.class, this::onRentBike)
                 .onMessage(ReturnBike.class, this::onReturnBike)
                 .onMessage(GetStatus.class, this::onGetStatus)
+                .onMessage(TakeBikes.class, this::onTakeBikes)
+                .onMessage(DockBikes.class, this::onDockBikes)
                 .build();
     }
 
@@ -163,6 +184,18 @@ public class StationActor extends AbstractBehavior<StationActor.Command> {
     /** Reports the current bike count and capacity. Changes nothing. */
     private Behavior<Command> onGetStatus(GetStatus msg) {
         msg.replyTo().tell(new StationStatus(station.bikes(), station.capacity()));
+        return this;
+    }
+
+    /** Applies Station.takeUpTo and reports how many bikes the truck got. */
+    private Behavior<Command> onTakeBikes(TakeBikes msg) {
+        msg.replyTo().tell(new BikesTaken(station.id(), station.takeUpTo(msg.wanted())));
+        return this;
+    }
+
+    /** Applies Station.dockUpTo and reports how many bikes fitted. */
+    private Behavior<Command> onDockBikes(DockBikes msg) {
+        msg.replyTo().tell(new BikesDocked(station.id(), station.dockUpTo(msg.offered())));
         return this;
     }
 }
