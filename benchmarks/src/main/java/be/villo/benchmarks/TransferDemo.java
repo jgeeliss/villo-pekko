@@ -30,6 +30,11 @@ import java.util.concurrent.locks.ReentrantLock;
  * lock, and then wait forever for the other one's -> deadlock. A watchdog notices that no
  * transfer completes any more and stops the run.
  *
+ * The fix: lock ordering. Every truck locks the station with the lower id first, whichever
+ * way it drives. Then two trucks can never each hold the lock the other one waits for: the
+ * one that gets the lower lock first also gets the higher one. A cycle of waiting trucks is
+ * impossible, so no deadlock, and every transfer still holds both locks.
+ *
  * Small on purpose: 10 stations and 50 trucks, so trucks often meet at the same stations.
  */
 final class TransferDemo {
@@ -46,6 +51,20 @@ final class TransferDemo {
     /** No transfer completed in this time: the trucks are deadlocked. */
     private static final Duration STALL = Duration.ofSeconds(1);
     private static final long SEED = 42;
+
+    /** How a truck takes the two locks. */
+    private enum Locking {
+        /** Origin first, then destination: can deadlock. */
+        NAIVE("vthreads-naive"),
+        /** Lower station id first: cannot deadlock. */
+        ORDERED("vthreads-ordered");
+
+        final String variant;
+
+        Locking(String variant) {
+            this.variant = variant;
+        }
+    }
 
     /** One transfer of a truck's plan: move bikes from station from to station to. */
     private record Transfer(String from, String to) {}
@@ -81,17 +100,19 @@ final class TransferDemo {
     static void run() throws InterruptedException {
         System.out.printf(Numbers.FORMAT, "Transfers: %d stations of %d docks, %d trucks x %d transfers of up to %d bikes%n",
                 STATIONS, CAPACITY, TRUCKS, TRANSFERS_PER_TRUCK, LOAD);
-        log(naive());
+        for (Locking locking : Locking.values()) {
+            log(virtualThreads(locking));
+        }
     }
 
     // ---- Virtual threads ----
 
     /**
-     * Every truck on its own virtual thread, locking the origin and then the destination. The
-     * calling thread is the watchdog: every STALL it checks whether any transfer completed. If
-     * not, it interrupts the trucks (shutdownNow), which makes their lockInterruptibly() throw.
+     * Every truck on its own virtual thread, taking both locks the given way. The calling thread
+     * is the watchdog: every STALL it checks whether any transfer completed. If not, it
+     * interrupts the trucks (shutdownNow), which makes their lockInterruptibly() throw.
      */
-    private static Result naive() throws InterruptedException {
+    private static Result virtualThreads(Locking locking) throws InterruptedException {
         List<Station> stationList = stations();
         Map<String, GuardedStation> stations = new HashMap<>();
         stationList.forEach(s -> stations.put(s.id(), new GuardedStation(s)));
@@ -109,7 +130,7 @@ final class TransferDemo {
                 executor.submit(() -> {
                     try {
                         for (Transfer t : plan) {
-                            lockBoth(stations.get(t.from()), stations.get(t.to()), bikesMoved);
+                            transfer(locking, stations.get(t.from()), stations.get(t.to()), bikesMoved);
                             completed.incrementAndGet();
                         }
                         trucksDone.countDown();
@@ -132,25 +153,38 @@ final class TransferDemo {
             }
         }
         long wall = System.nanoTime() - start;
-        return new Result("vthreads-naive", completed.get(), bikesMoved.get(), deadlocked,
+        return new Result(locking.variant, completed.get(), bikesMoved.get(), deadlocked,
                 (int) trucksDone.getCount(), bikesBefore, bikesIn(stationList), wall);
     }
 
-    /** Locks from, then to, and moves the bikes while holding both. */
-    private static void lockBoth(GuardedStation from, GuardedStation to, AtomicInteger bikesMoved)
+    /** One transfer: picks which lock to take first, then moves the bikes holding both. */
+    private static void transfer(Locking locking, GuardedStation from, GuardedStation to, AtomicInteger bikesMoved)
             throws InterruptedException {
-        from.lock().lockInterruptibly();
+        switch (locking) {
+            case NAIVE -> lockBoth(from, to, from, to, bikesMoved);
+            case ORDERED -> {
+                // The same order for every truck: by station id, not by driving direction.
+                boolean fromFirst = from.station().id().compareTo(to.station().id()) < 0;
+                lockBoth(fromFirst ? from : to, fromFirst ? to : from, from, to, bikesMoved);
+            }
+        }
+    }
+
+    /** Locks first, then second, and moves the bikes from from to to while holding both. */
+    private static void lockBoth(GuardedStation first, GuardedStation second, GuardedStation from, GuardedStation to,
+                                 AtomicInteger bikesMoved) throws InterruptedException {
+        first.lock().lockInterruptibly();
         try {
             // The drive to the second station: another truck may lock it meanwhile.
             Thread.yield();
-            to.lock().lockInterruptibly();
+            second.lock().lockInterruptibly();
             try {
                 move(from.station(), to.station(), bikesMoved);
             } finally {
-                to.lock().unlock();
+                second.lock().unlock();
             }
         } finally {
-            from.lock().unlock();
+            first.lock().unlock();
         }
     }
 
