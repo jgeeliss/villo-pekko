@@ -25,6 +25,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.ReentrantLock;
 
@@ -56,6 +57,11 @@ import java.util.concurrent.locks.ReentrantLock;
  * station, and the destination may have filled up meanwhile. Then the truck brings the rest back
  * to the origin (a compensation), and whatever does not fit there either stays on the truck for
  * its next transfer.
+ *
+ * Meanwhile an auditor keeps counting all bikes in the stations. With locks it takes every
+ * station's lock (in id order) before counting, and the count is always right: no bike is ever
+ * in between. The Pekko auditor can only ask each station with GetStatus; the replies come from
+ * different moments, and bikes on a truck are in no station, so its count can be off.
  *
  * Small on purpose: 10 stations and 50 trucks, so trucks often meet at the same stations.
  */
@@ -106,6 +112,25 @@ final class TransferDemo {
     }
 
     /**
+     * The auditors' results, written by the auditor and read when the run is over, so they are
+     * thread-safe. An audit is off when its count is not the number of bikes at the start.
+     */
+    private static final class Audits {
+        final AtomicInteger audits = new AtomicInteger();
+        final AtomicInteger off = new AtomicInteger();
+        final AtomicInteger maxDeviation = new AtomicInteger();
+
+        void record(int expected, int counted) {
+            audits.incrementAndGet();
+            int deviation = Math.abs(expected - counted);
+            if (deviation > 0) {
+                off.incrementAndGet();
+                maxDeviation.accumulateAndGet(deviation, Math::max);
+            }
+        }
+    }
+
+    /**
      * What one run did.
      *   completed: transfers finished (one that found nothing to move counts too);
      *   bikesMoved: bikes docked at a destination;
@@ -115,12 +140,19 @@ final class TransferDemo {
      *   broughtBack: Pekko only, transfers where the destination was full and the truck brought
      *   the rest back to the origin;
      *   onTrucks: Pekko only, bikes still on a truck at the end;
+     *   audits, auditsOff, maxDeviation: from Audits;
      *   bikesBefore, bikesAfter: all bikes in all stations, at the start and the end. No bike got
      *   lost if bikesBefore = bikesAfter + onTrucks.
      */
     private record Result(String variant, int completed, int bikesMoved, boolean deadlocked, int stuckTrucks,
-                          int retries, int broughtBack, int onTrucks, int bikesBefore, int bikesAfter,
-                          long wallNanos) {}
+                          int retries, int broughtBack, int onTrucks, int audits, int auditsOff,
+                          int maxDeviation, int bikesBefore, int bikesAfter, long wallNanos) {
+        Result(String variant, int completed, int bikesMoved, boolean deadlocked, int stuckTrucks, int retries,
+               int broughtBack, int onTrucks, Audits a, int bikesBefore, int bikesAfter, long wallNanos) {
+            this(variant, completed, bikesMoved, deadlocked, stuckTrucks, retries, broughtBack, onTrucks,
+                    a.audits.get(), a.off.get(), a.maxDeviation.get(), bikesBefore, bikesAfter, wallNanos);
+        }
+    }
 
     /** Only static methods: no instances. */
     private TransferDemo() {
@@ -138,14 +170,15 @@ final class TransferDemo {
     // ---- Virtual threads ----
 
     /**
-     * Every truck on its own virtual thread, taking both locks the given way. The calling thread
-     * is the watchdog: every STALL it checks whether any transfer completed. If not, it
+     * Every truck on its own virtual thread, taking both locks the given way, and one more
+     * virtual thread for the auditor. The calling thread is the watchdog: every STALL it checks whether any transfer completed. If not, it
      * interrupts the trucks (shutdownNow), which makes their lockInterruptibly() throw.
      */
     private static Result virtualThreads(Locking locking) throws InterruptedException {
         List<Station> stationList = stations();
         Map<String, GuardedStation> stations = new HashMap<>();
         stationList.forEach(s -> stations.put(s.id(), new GuardedStation(s)));
+        List<GuardedStation> inIdOrder = stationList.stream().map(Station::id).sorted().map(stations::get).toList();
         int bikesBefore = bikesIn(stationList);
 
         // Written by the trucks, read by the watchdog.
@@ -153,6 +186,8 @@ final class TransferDemo {
         AtomicInteger bikesMoved = new AtomicInteger();
         AtomicInteger retries = new AtomicInteger();
         CountDownLatch trucksDone = new CountDownLatch(TRUCKS);
+        Audits audits = new Audits();
+        AtomicBoolean auditing = new AtomicBoolean(true);
         boolean deadlocked = false;
 
         long start = System.nanoTime();
@@ -170,6 +205,16 @@ final class TransferDemo {
                     }
                 });
             }
+            executor.submit(() -> {
+                try {
+                    while (auditing.get()) {
+                        audit(inIdOrder, bikesBefore, audits);
+                        Thread.sleep(1);
+                    }
+                } catch (InterruptedException e) {
+                    // Stopped by the watchdog.
+                }
+            });
 
             // The watchdog. await returns true when every truck is done.
             int lastCompleted = -1;
@@ -182,10 +227,11 @@ final class TransferDemo {
                 }
                 lastCompleted = now;
             }
+            auditing.set(false); // or the executor would wait for the auditor forever when closing
         }
         long wall = System.nanoTime() - start;
         return new Result(locking.variant, completed.get(), bikesMoved.get(), deadlocked,
-                (int) trucksDone.getCount(), retries.get(), 0, 0, bikesBefore, bikesIn(stationList), wall);
+                (int) trucksDone.getCount(), retries.get(), 0, 0, audits, bikesBefore, bikesIn(stationList), wall);
     }
 
     /** One transfer: takes both locks the given way, then moves the bikes holding both. */
@@ -261,10 +307,30 @@ final class TransferDemo {
         bikesMoved.addAndGet(bikes);
     }
 
+    /**
+     * Locks every station, in id order (the same order as ORDERED, so it cannot deadlock with
+     * it), counts all bikes, then unlocks. While it holds all locks no truck can be halfway.
+     */
+    private static void audit(List<GuardedStation> inIdOrder, int expected, Audits audits)
+            throws InterruptedException {
+        int locked = 0;
+        try {
+            for (GuardedStation s : inIdOrder) {
+                s.lock().lockInterruptibly();
+                locked++;
+            }
+            audits.record(expected, inIdOrder.stream().mapToInt(s -> s.station().bikes()).sum());
+        } finally {
+            for (int i = 0; i < locked; i++) {
+                inIdOrder.get(i).lock().unlock();
+            }
+        }
+    }
+
     // ---- Pekko ----
 
     /**
-     * One StationActor per station and one Truck actor per plan, under a guardian that adds up
+     * One StationActor per station, one Truck actor per plan and one Auditor, under a guardian that adds up
      * the trucks' Done reports. After the last one it stops, which terminates the actor system.
      * No watchdog needed: nothing can deadlock.
      */
@@ -273,6 +339,7 @@ final class TransferDemo {
         int bikesBefore = bikesIn(stationList);
         List<List<Transfer>> plans = plans(stationList);
         CompletableFuture<Totals> totals = new CompletableFuture<>();
+        Audits audits = new Audits();
 
         ActorSystem<Truck.Done> system = ActorSystem.create(Behaviors.setup(context -> {
             // The clock starts here, not before ActorSystem.create: starting the system itself
@@ -280,6 +347,8 @@ final class TransferDemo {
             long start = System.nanoTime();
             Map<String, ActorRef<StationActor.Command>> stations = new HashMap<>();
             stationList.forEach(s -> stations.put(s.id(), context.spawn(StationActor.create(s), "station-" + s.id())));
+            // A child of the guardian: it stops when the guardian stops.
+            context.spawn(Auditor.create(List.copyOf(stations.values()), bikesBefore, audits), "auditor");
             for (int t = 0; t < plans.size(); t++) {
                 context.spawn(Truck.create(plans.get(t), stations, context.getSelf()), "truck-" + t);
             }
@@ -293,7 +362,7 @@ final class TransferDemo {
         // them directly. (Termination completes only after every actor has stopped, so their
         // last changes are visible here.)
         return new Result("pekko-two-step", sum.completed(), sum.bikesMoved(), false, 0, 0,
-                sum.broughtBack(), sum.onTruck(), bikesBefore, bikesIn(stationList), result.wallNanos());
+                sum.broughtBack(), sum.onTruck(), audits, bikesBefore, bikesIn(stationList), result.wallNanos());
     }
 
     /** What the guardian hands back: the sum of all Done reports, and the time until the last one. */
@@ -433,6 +502,65 @@ final class TransferDemo {
         }
     }
 
+    /**
+     * Asks every station how many bikes it has, adds the answers up, and starts again. The
+     * stations answer at different moments, and bikes on a truck are in no station, so the
+     * count is rarely a picture of one moment. There is no way to get one: no actor can hold
+     * all stations still.
+     */
+    private static final class Auditor extends AbstractBehavior<Auditor.Event> {
+
+        sealed interface Event permits Status {}
+        /** A StationStatus reply, through the message adapter. */
+        record Status(StationActor.StationStatus status) implements Event {}
+
+        private final List<ActorRef<StationActor.Command>> stations;
+        private final int expected;
+        private final Audits audits;
+        private final ActorRef<StationActor.StationStatus> statusAdapter;
+
+        /** Replies still to come in this round, and the bikes counted so far. */
+        private int pending;
+        private int counted;
+
+        static Behavior<Event> create(List<ActorRef<StationActor.Command>> stations, int expected, Audits audits) {
+            return Behaviors.setup(context -> new Auditor(context, stations, expected, audits));
+        }
+
+        private Auditor(ActorContext<Event> context, List<ActorRef<StationActor.Command>> stations, int expected,
+                        Audits audits) {
+            super(context);
+            this.stations = stations;
+            this.expected = expected;
+            this.audits = audits;
+            this.statusAdapter = context.messageAdapter(StationActor.StationStatus.class, Status::new);
+            startRound();
+        }
+
+        @Override
+        public Receive<Event> createReceive() {
+            return newReceiveBuilder()
+                    .onMessage(Status.class, this::onStatus)
+                    .build();
+        }
+
+        /** Asks all stations at once; the replies come back one by one. */
+        private void startRound() {
+            pending = stations.size();
+            counted = 0;
+            stations.forEach(s -> s.tell(new StationActor.GetStatus(statusAdapter)));
+        }
+
+        private Behavior<Event> onStatus(Status msg) {
+            counted += msg.status().bikes();
+            if (--pending == 0) {
+                audits.record(expected, counted);
+                startRound();
+            }
+            return this;
+        }
+    }
+
     // ---- Shared ----
 
     /** STATIONS stations of CAPACITY docks, START_BIKES bikes each. No location needed. */
@@ -469,7 +597,7 @@ final class TransferDemo {
         return stations.stream().mapToInt(Station::bikes).sum();
     }
 
-    /** One line per variant; retries, brought back and on trucks only where they apply. */
+    /** One line per variant; retries, brought back, on trucks and deviation only where they apply. */
     private static void log(Result r) {
         StringBuilder line = new StringBuilder(String.format(Numbers.FORMAT, "%s: %,d of %,d transfers, %,d bikes moved in %,.0f ms, %s",
                 r.variant(), r.completed(), TRUCKS * TRANSFERS_PER_TRUCK, r.bikesMoved(), r.wallNanos() / 1e6,
@@ -483,6 +611,10 @@ final class TransferDemo {
         line.append(String.format(Numbers.FORMAT, ", bikes %,d -> %,d", r.bikesBefore(), r.bikesAfter()));
         if (r.onTrucks() > 0) {
             line.append(String.format(Numbers.FORMAT, " + %,d on trucks", r.onTrucks()));
+        }
+        line.append(String.format(Numbers.FORMAT, ", %,d of %,d audits off", r.auditsOff(), r.audits()));
+        if (r.auditsOff() > 0) {
+            line.append(String.format(Numbers.FORMAT, " (up to %,d bikes)", r.maxDeviation()));
         }
         log.info(line.toString());
     }
