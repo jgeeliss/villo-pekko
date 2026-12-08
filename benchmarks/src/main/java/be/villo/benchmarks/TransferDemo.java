@@ -14,6 +14,7 @@ import java.util.Random;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.ReentrantLock;
@@ -34,6 +35,10 @@ import java.util.concurrent.locks.ReentrantLock;
  * way it drives. Then two trucks can never each hold the lock the other one waits for: the
  * one that gets the lower lock first also gets the higher one. A cycle of waiting trucks is
  * impossible, so no deadlock, and every transfer still holds both locks.
+ *
+ * Another fix, without a global order: tryLock. The truck holds the origin and only tries the
+ * destination. If that one is taken, it lets go of the origin too, waits a random moment and
+ * tries again. Nobody waits while holding a lock, so no deadlock, but it costs retries.
  *
  * Small on purpose: 10 stations and 50 trucks, so trucks often meet at the same stations.
  */
@@ -57,7 +62,9 @@ final class TransferDemo {
         /** Origin first, then destination: can deadlock. */
         NAIVE("vthreads-naive"),
         /** Lower station id first: cannot deadlock. */
-        ORDERED("vthreads-ordered");
+        ORDERED("vthreads-ordered"),
+        /** Origin, then only try the destination; if taken, let go of both and retry. */
+        TRY_LOCK("vthreads-trylock");
 
         final String variant;
 
@@ -87,11 +94,12 @@ final class TransferDemo {
      *   bikesMoved: bikes docked at a destination;
      *   deadlocked: the watchdog saw no progress and stopped the run;
      *   stuckTrucks: trucks that never finished their plan;
+     *   retries: tryLock only, times a truck let go of both stations and tried again;
      *   bikesBefore, bikesAfter: all bikes in all stations, at the start and the end (equal if
      *   no bike got lost).
      */
     private record Result(String variant, int completed, int bikesMoved, boolean deadlocked, int stuckTrucks,
-                          int bikesBefore, int bikesAfter, long wallNanos) {}
+                          int retries, int bikesBefore, int bikesAfter, long wallNanos) {}
 
     /** Only static methods: no instances. */
     private TransferDemo() {
@@ -121,6 +129,7 @@ final class TransferDemo {
         // Written by the trucks, read by the watchdog.
         AtomicInteger completed = new AtomicInteger();
         AtomicInteger bikesMoved = new AtomicInteger();
+        AtomicInteger retries = new AtomicInteger();
         CountDownLatch trucksDone = new CountDownLatch(TRUCKS);
         boolean deadlocked = false;
 
@@ -130,7 +139,7 @@ final class TransferDemo {
                 executor.submit(() -> {
                     try {
                         for (Transfer t : plan) {
-                            transfer(locking, stations.get(t.from()), stations.get(t.to()), bikesMoved);
+                            transfer(locking, stations.get(t.from()), stations.get(t.to()), bikesMoved, retries);
                             completed.incrementAndGet();
                         }
                         trucksDone.countDown();
@@ -154,12 +163,12 @@ final class TransferDemo {
         }
         long wall = System.nanoTime() - start;
         return new Result(locking.variant, completed.get(), bikesMoved.get(), deadlocked,
-                (int) trucksDone.getCount(), bikesBefore, bikesIn(stationList), wall);
+                (int) trucksDone.getCount(), retries.get(), bikesBefore, bikesIn(stationList), wall);
     }
 
-    /** One transfer: picks which lock to take first, then moves the bikes holding both. */
-    private static void transfer(Locking locking, GuardedStation from, GuardedStation to, AtomicInteger bikesMoved)
-            throws InterruptedException {
+    /** One transfer: takes both locks the given way, then moves the bikes holding both. */
+    private static void transfer(Locking locking, GuardedStation from, GuardedStation to, AtomicInteger bikesMoved,
+                                 AtomicInteger retries) throws InterruptedException {
         switch (locking) {
             case NAIVE -> lockBoth(from, to, from, to, bikesMoved);
             case ORDERED -> {
@@ -167,6 +176,37 @@ final class TransferDemo {
                 boolean fromFirst = from.station().id().compareTo(to.station().id()) < 0;
                 lockBoth(fromFirst ? from : to, fromFirst ? to : from, from, to, bikesMoved);
             }
+            case TRY_LOCK -> tryLockBoth(from, to, bikesMoved, retries);
+        }
+    }
+
+    /**
+     * Holds the origin and only tries the destination. If that one is taken, lets go of the
+     * origin too, waits a random moment and starts over. So a truck never waits while holding
+     * a lock: the cycle of the naive version cannot form.
+     */
+    private static void tryLockBoth(GuardedStation from, GuardedStation to, AtomicInteger bikesMoved,
+                                    AtomicInteger retries) throws InterruptedException {
+        while (true) {
+            from.lock().lockInterruptibly();
+            try {
+                Thread.yield(); // the drive, as in lockBoth
+                // tryLock does not wait: it takes the lock if it is free, and returns false if not.
+                if (to.lock().tryLock()) {
+                    try {
+                        move(from.station(), to.station(), bikesMoved);
+                        return;
+                    } finally {
+                        to.lock().unlock();
+                    }
+                }
+            } finally {
+                from.lock().unlock();
+            }
+            retries.incrementAndGet();
+            // A random wait: two trucks that keep colliding would otherwise retry at the same
+            // moments again and again, and both never get through (a livelock).
+            Thread.sleep(Duration.ofNanos(ThreadLocalRandom.current().nextLong(1_000, 50_000)));
         }
     }
 
@@ -236,9 +276,9 @@ final class TransferDemo {
     }
 
     private static void log(Result r) {
-        log.info(String.format(Numbers.FORMAT, "%s: %,d of %,d transfers, %,d bikes moved in %,.0f ms, %s, bikes %,d -> %,d",
+        log.info(String.format(Numbers.FORMAT, "%s: %,d of %,d transfers, %,d bikes moved in %,.0f ms, %s, %,d retries, bikes %,d -> %,d",
                 r.variant(), r.completed(), TRUCKS * TRANSFERS_PER_TRUCK, r.bikesMoved(), r.wallNanos() / 1e6,
                 r.deadlocked() ? "DEADLOCK: " + r.stuckTrucks() + " trucks stuck" : "no deadlock",
-                r.bikesBefore(), r.bikesAfter()));
+                r.retries(), r.bikesBefore(), r.bikesAfter()));
     }
 }
