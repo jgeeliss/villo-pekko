@@ -54,7 +54,8 @@ import java.util.function.ToDoubleFunction;
  *      runs just fast enough that even the shortest ride takes MIN_RIDE of real time.
  *   3. As soon as all bikes are out of the stations, everyone is riding: measure the heap again.
  *      (Riding heap - baseline) / cyclists = bytes per cyclist.
- *   4. Wait until every trip is done.
+ *   4. Stop the run: the actor system is terminated, the virtual threads are interrupted.
+ *      Waiting until every trip is done would add 15 to 30 seconds per run and measure nothing.
  */
 final class Scaling {
 
@@ -75,13 +76,11 @@ final class Scaling {
      *   baselineBytes: used heap after a GC, stations ready, no cyclists yet;
      *   ridingBytes: used heap after a GC, all cyclists riding;
      *   rampNanos: from starting the first cyclist until all bikes were out;
-     *   wallNanos: from starting the first cyclist until the last trip was done;
      *   platformThreads: live OS threads while everyone was riding;
-     *   finishedEarly: trips already done at the measurement (should be 0);
-     *   completed: trips completed in the end (should be all of them).
+     *   finishedEarly: trips already done at the measurement (should be 0).
      */
-    record Result(String model, int cyclists, long baselineBytes, long ridingBytes, long rampNanos, long wallNanos,
-                  int platformThreads, int finishedEarly, int completed) {
+    record Result(String model, int cyclists, long baselineBytes, long ridingBytes, long rampNanos,
+                  int platformThreads, int finishedEarly) {
 
         double bytesPerCyclist() {
             return (ridingBytes - baselineBytes) / (double) cyclists;
@@ -99,7 +98,7 @@ final class Scaling {
 
     /**
      * Per model: one warm-up run at the largest size, then RUNS runs per size. Logs every run,
-     * then prints the table (medians) and writes the CSV files. About 10 minutes.
+     * then prints the table (medians) and writes the CSV files. About 1,5 minutes.
      */
     static void run() throws InterruptedException {
         System.out.printf(Numbers.FORMAT, "Scaling: %d stations, %s riding cyclists, 1 warm-up + %d runs,"
@@ -137,11 +136,10 @@ final class Scaling {
                 double perCyclist = median(measured, Result::bytesPerCyclist);
                 double extraMb = perCyclist * size / 1048576.0;
                 double ramp = median(measured, r -> r.rampNanos() / 1e6);
-                double wall = median(measured, r -> r.wallNanos() / 1e6);
                 double threads = median(measured, r -> (double) r.platformThreads());
                 table.append(String.format(Numbers.FORMAT, "%-9s %,10d %,14.0f %,16.1f %,10.0f %10.0f%n",
                         model.getKey(), size, perCyclist, extraMb, ramp, threads));
-                summaryRows.add(List.of(model.getKey(), size, RUNS, perCyclist, extraMb, ramp, wall, threads));
+                summaryRows.add(List.of(model.getKey(), size, RUNS, perCyclist, extraMb, ramp, threads));
             }
         }
         System.out.print(table);
@@ -150,11 +148,11 @@ final class Scaling {
         Path summaryFile = BenchmarkMain.RESULTS.resolve("scaling-summary.csv");
         Csv.write(runsFile,
                 List.of("model", "cyclists", "run", "warmup", "baseline_mb", "riding_mb", "bytes_per_cyclist",
-                        "ramp_ms", "wall_ms", "platform_threads", "finished_early", "completed"),
+                        "ramp_ms", "platform_threads", "finished_early"),
                 runRows);
         Csv.write(summaryFile,
                 List.of("model", "cyclists", "runs", "median_bytes_per_cyclist", "median_extra_heap_mb",
-                        "median_ramp_ms", "median_wall_ms", "median_platform_threads"),
+                        "median_ramp_ms", "median_platform_threads"),
                 summaryRows);
         System.out.printf("%nWrote %s%n  and %s%n", runsFile, summaryFile);
     }
@@ -162,8 +160,8 @@ final class Scaling {
     /** One line of scaling-runs.csv: heap in MB, times in ms. */
     private static List<Object> runRow(Result r, int run, boolean warmUp) {
         return List.of(r.model(), r.cyclists(), run, warmUp, r.baselineBytes() / 1048576.0,
-                r.ridingBytes() / 1048576.0, r.bytesPerCyclist(), r.rampNanos() / 1e6, r.wallNanos() / 1e6,
-                r.platformThreads(), r.finishedEarly(), r.completed());
+                r.ridingBytes() / 1048576.0, r.bytesPerCyclist(), r.rampNanos() / 1e6,
+                r.platformThreads(), r.finishedEarly());
     }
 
     /** The median of one value over the runs (RUNS is odd, so the middle one). */
@@ -181,15 +179,13 @@ final class Scaling {
         TimeScale timeScale = timeScale(map, trips);
         int bikesBefore = stationList.stream().mapToInt(Station::bikes).sum();
 
-        // The guardian completes ready once the stations exist, and allDone when the last trip
-        // has reported. The counters are written by the outcomes actor and read by this thread.
+        // The guardian completes ready once the stations exist. The counter is written by the
+        // outcomes actor and read by this thread.
         CompletableFuture<Map<String, ActorRef<StationActor.Command>>> ready = new CompletableFuture<>();
-        CompletableFuture<Void> allDone = new CompletableFuture<>();
         AtomicInteger finished = new AtomicInteger();
-        AtomicInteger completed = new AtomicInteger();
 
         ActorSystem<Start> system = ActorSystem.create(
-                guardian(stationList, trips, map, timeScale, ready, finished, completed, allDone), "scaling");
+                guardian(stationList, trips, map, timeScale, ready, finished), "scaling");
         try {
             Map<String, ActorRef<StationActor.Command>> stations = ready.join();
             long baseline = usedHeapAfterGc();
@@ -206,12 +202,9 @@ final class Scaling {
             int threads = ManagementFactory.getThreadMXBean().getThreadCount();
             long riding = usedHeapAfterGc();
             logRiding("Pekko", ramp, riding);
-
-            waitForTrips("Pekko", finished, cyclists);
-            allDone.join();
-            long wall = System.nanoTime() - start;
-            return new Result("Pekko", cyclists, baseline, riding, ramp, wall, threads, early, completed.get());
+            return new Result("Pekko", cyclists, baseline, riding, ramp, threads, early);
         } finally {
+            // Stops every actor, the riding cyclists too: their timers are cancelled.
             system.terminate();
             system.getWhenTerminated().toCompletableFuture().join();
         }
@@ -221,28 +214,22 @@ final class Scaling {
     private enum Start { START }
 
     /**
-     * The guardian: spawns the stations and an actor that counts the outcomes, then waits for
+     * The guardian: spawns the stations and an actor that counts the finished trips, then waits for
      * Start to spawn every cyclist. Two steps, so the baseline is measured with the stations
      * there but no cyclists yet.
      */
     private static Behavior<Start> guardian(List<Station> stationList, List<Trip> trips, CityMap map,
                                             TimeScale timeScale,
                                             CompletableFuture<Map<String, ActorRef<StationActor.Command>>> ready,
-                                            AtomicInteger finished, AtomicInteger completed,
-                                            CompletableFuture<Void> allDone) {
+                                            AtomicInteger finished) {
         return Behaviors.setup(context -> {
             Map<String, ActorRef<StationActor.Command>> refs = new HashMap<>();
             stationList.forEach(s -> refs.put(s.id(), context.spawn(StationActor.create(s), "station-" + s.id())));
             Map<String, ActorRef<StationActor.Command>> stations = Map.copyOf(refs);
 
-            // Every CyclistActor reports its TripOutcome here.
+            // Every CyclistActor reports its TripOutcome here; only counted.
             ActorRef<TripOutcome> outcomes = context.spawn(Behaviors.receiveMessage(outcome -> {
-                if (outcome instanceof TripOutcome.Completed) {
-                    completed.incrementAndGet();
-                }
-                if (finished.incrementAndGet() == trips.size()) {
-                    allDone.complete(null);
-                }
+                finished.incrementAndGet();
                 return Behaviors.same();
             }), "outcomes");
 
@@ -283,7 +270,6 @@ final class Scaling {
 
         // Counted by the cyclist threads, read by this thread: atomic, so no lock is needed.
         AtomicInteger finished = new AtomicInteger();
-        AtomicInteger completed = new AtomicInteger();
         long baseline = usedHeapAfterGc();
         logBaseline("vthreads", cyclists, baseline);
 
@@ -292,15 +278,13 @@ final class Scaling {
         int early;
         int threads;
         long riding;
-        // close() at the end of the block waits until every cyclist is done.
+        // close() at the end of the block waits until every cyclist thread has ended.
         try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
             for (Trip trip : trips) {
                 Cyclist cyclist = new Cyclist(trip, map, stations, timeScale);
                 executor.submit(() -> {
                     try {
-                        if (cyclist.ride() instanceof TripOutcome.Completed) {
-                            completed.incrementAndGet();
-                        }
+                        cyclist.ride();
                     } finally {
                         finished.incrementAndGet();
                     }
@@ -318,10 +302,11 @@ final class Scaling {
             riding = usedHeapAfterGc();
             logRiding("vthreads", ramp, riding);
 
-            waitForTrips("vthreads", finished, cyclists);
+            // Interrupts every cyclist thread: Thread.sleep in ride() throws InterruptedException
+            // and the thread ends. So close() does not wait for the rides.
+            executor.shutdownNow();
         }
-        long wall = System.nanoTime() - start;
-        return new Result("vthreads", cyclists, baseline, riding, ramp, wall, threads, early, completed.get());
+        return new Result("vthreads", cyclists, baseline, riding, ramp, threads, early);
     }
 
     /** Bikes still docked, over all stations. */
@@ -381,34 +366,16 @@ final class Scaling {
 
     /** Steps 2 and 3 done: everyone is riding and the heap is measured. */
     private static void logRiding(String model, long rampNanos, long riding) {
-        log.info(String.format(Numbers.FORMAT, "%s: all riding after %,.0f ms, heap %,.1f MB, waiting for the trips",
+        log.info(String.format(Numbers.FORMAT, "%s: all riding after %,.0f ms, heap %,.1f MB, stopping",
                 model, rampNanos / 1e6, riding / 1048576.0));
     }
 
-    /**
-     * Step 4: waits until every trip is done, with a progress line every 5 seconds. The rides
-     * take 15 seconds or more, so otherwise nothing would happen on the screen for a while.
-     */
-    private static void waitForTrips(String model, AtomicInteger finished, int cyclists) throws InterruptedException {
-        long nextLog = System.nanoTime() + 5_000_000_000L;
-        while (finished.get() < cyclists) {
-            Thread.sleep(100);
-            if (System.nanoTime() >= nextLog) {
-                log.info(String.format(Numbers.FORMAT, "%s: %,d of %,d trips done", model, finished.get(), cyclists));
-                nextLog += 5_000_000_000L;
-            }
-        }
-    }
-
-    /** One log line per run; fails the run if not every trip completed. */
+    /** One log line per run, with a warning if not everyone was riding at the measurement. */
     private static void log(Result r, String label) {
         log.info(String.format(Numbers.FORMAT,
-                "%s, %,d cyclists, " + label + ": heap +%,.1f MB = %,.0f bytes/cyclist, ramp %,.0f ms, wall %,.0f ms, %d OS threads%s",
+                "%s, %,d cyclists, " + label + ": heap +%,.1f MB = %,.0f bytes/cyclist, ramp %,.0f ms, %d OS threads%s",
                 r.model(), r.cyclists(), (r.ridingBytes() - r.baselineBytes()) / 1048576.0, r.bytesPerCyclist(),
-                r.rampNanos() / 1e6, r.wallNanos() / 1e6, r.platformThreads(),
+                r.rampNanos() / 1e6, r.platformThreads(),
                 r.finishedEarly() > 0 ? ", WARNING: " + r.finishedEarly() + " finished before the measurement" : ""));
-        if (r.completed() != r.cyclists()) {
-            throw new IllegalStateException("only %d of %d trips completed".formatted(r.completed(), r.cyclists()));
-        }
     }
 }
