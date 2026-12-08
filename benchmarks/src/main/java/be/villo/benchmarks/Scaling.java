@@ -6,8 +6,15 @@ import be.villo.domain.Station;
 import be.villo.domain.TimeScale;
 import be.villo.domain.Trip;
 import be.villo.domain.TripOutcome;
+import be.villo.pekko.CyclistActor;
+import be.villo.pekko.StationActor;
 import be.villo.vthreads.Cyclist;
 import be.villo.vthreads.LockedStation;
+import org.apache.pekko.actor.typed.ActorRef;
+import org.apache.pekko.actor.typed.ActorSystem;
+import org.apache.pekko.actor.typed.Behavior;
+import org.apache.pekko.actor.typed.javadsl.AskPattern;
+import org.apache.pekko.actor.typed.javadsl.Behaviors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -18,6 +25,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -28,9 +36,13 @@ import java.util.concurrent.atomic.AtomicInteger;
  *
  *   mvn -pl benchmarks exec:java "-Dexec.args=scaling"
  *
- * Uses the real simulation code: Cyclist and LockedStation. A riding cyclist is a virtual
- * thread parked in Thread.sleep; its stack (the method calls it is in the middle of) is kept
- * on the heap while it sleeps. So the extra heap while everyone rides is what the riding costs.
+ * Uses the real simulation code of both models, so the extra heap while everyone rides is
+ * what a riding cyclist really costs:
+ *   - Pekko: CyclistActor and StationActor. A riding cyclist is an actor waiting for its
+ *     Arrived timer: the actor object, its mailbox and one scheduled message. No thread.
+ *   - virtual threads: Cyclist and LockedStation. A riding cyclist is a virtual thread parked
+ *     in Thread.sleep; its stack (the method calls it is in the middle of) is kept on the heap
+ *     while it sleeps.
  *
  * One run:
  *   1. Set up the stations (huge capacity, so nobody fails or re-routes) and measure the heap
@@ -40,8 +52,6 @@ import java.util.concurrent.atomic.AtomicInteger;
  *   3. As soon as all bikes are out of the stations, everyone is riding: measure the heap again.
  *      (Riding heap - baseline) / cyclists = bytes per cyclist.
  *   4. Wait until every trip is done.
- *
- * For now only virtual threads and one size; Pekko and more sizes follow.
  */
 final class Scaling {
 
@@ -55,7 +65,7 @@ final class Scaling {
     private static final Duration MIN_RIDE = Duration.ofSeconds(15);
 
     /**
-     * What one run measured.
+     * What one run measured, by one model ("Pekko" or "vthreads").
      *   baselineBytes: used heap after a GC, stations ready, no cyclists yet;
      *   ridingBytes: used heap after a GC, all cyclists riding;
      *   rampNanos: from starting the first cyclist until all bikes were out;
@@ -64,7 +74,7 @@ final class Scaling {
      *   finishedEarly: trips already done at the measurement (should be 0);
      *   completed: trips completed in the end (should be all of them).
      */
-    record Result(int cyclists, long baselineBytes, long ridingBytes, long rampNanos, long wallNanos,
+    record Result(String model, int cyclists, long baselineBytes, long ridingBytes, long rampNanos, long wallNanos,
                   int platformThreads, int finishedEarly, int completed) {
 
         double bytesPerCyclist() {
@@ -81,7 +91,103 @@ final class Scaling {
                         + " max heap %,d MB, Java %s%n",
                 ThroughputRun.STATIONS, CYCLISTS, MIN_RIDE.toSeconds(), Runtime.getRuntime().availableProcessors(),
                 Runtime.getRuntime().maxMemory() >> 20, Runtime.version());
+        log(pekko(CYCLISTS));
         log(virtualThreads(CYCLISTS));
+    }
+
+    // ---- Pekko ----
+
+    /** One run with actors: one CyclistActor per cyclist, against StationActors. */
+    private static Result pekko(int cyclists) throws InterruptedException {
+        List<Station> stationList = ThroughputRun.bigStations();
+        CityMap map = CityMap.of(stationList);
+        List<Trip> trips = trips(map, cyclists);
+        TimeScale timeScale = timeScale(map, trips);
+        int bikesBefore = stationList.stream().mapToInt(Station::bikes).sum();
+
+        // The guardian completes ready once the stations exist, and allDone when the last trip
+        // has reported. The counters are written by the outcomes actor and read by this thread.
+        CompletableFuture<Map<String, ActorRef<StationActor.Command>>> ready = new CompletableFuture<>();
+        CompletableFuture<Void> allDone = new CompletableFuture<>();
+        AtomicInteger finished = new AtomicInteger();
+        AtomicInteger completed = new AtomicInteger();
+
+        ActorSystem<Start> system = ActorSystem.create(
+                guardian(stationList, trips, map, timeScale, ready, finished, completed, allDone), "scaling");
+        try {
+            Map<String, ActorRef<StationActor.Command>> stations = ready.join();
+            long baseline = usedHeapAfterGc();
+
+            long start = System.nanoTime();
+            system.tell(Start.START);
+            // Same check as the virtual-threads run, but the bike counts have to be asked.
+            while (bikesBefore - bikes(system, stations) + finished.get() < cyclists) {
+                Thread.sleep(5);
+            }
+            long ramp = System.nanoTime() - start;
+            int early = finished.get();
+            int threads = ManagementFactory.getThreadMXBean().getThreadCount();
+            long riding = usedHeapAfterGc();
+
+            allDone.join();
+            long wall = System.nanoTime() - start;
+            return new Result("Pekko", cyclists, baseline, riding, ramp, wall, threads, early, completed.get());
+        } finally {
+            system.terminate();
+            system.getWhenTerminated().toCompletableFuture().join();
+        }
+    }
+
+    /** The one message the guardian gets: start all cyclists. Sent after the baseline. */
+    private enum Start { START }
+
+    /**
+     * The guardian: spawns the stations and an actor that counts the outcomes, then waits for
+     * Start to spawn every cyclist. Two steps, so the baseline is measured with the stations
+     * there but no cyclists yet.
+     */
+    private static Behavior<Start> guardian(List<Station> stationList, List<Trip> trips, CityMap map,
+                                            TimeScale timeScale,
+                                            CompletableFuture<Map<String, ActorRef<StationActor.Command>>> ready,
+                                            AtomicInteger finished, AtomicInteger completed,
+                                            CompletableFuture<Void> allDone) {
+        return Behaviors.setup(context -> {
+            Map<String, ActorRef<StationActor.Command>> refs = new HashMap<>();
+            stationList.forEach(s -> refs.put(s.id(), context.spawn(StationActor.create(s), "station-" + s.id())));
+            Map<String, ActorRef<StationActor.Command>> stations = Map.copyOf(refs);
+
+            // Every CyclistActor reports its TripOutcome here.
+            ActorRef<TripOutcome> outcomes = context.spawn(Behaviors.receiveMessage(outcome -> {
+                if (outcome instanceof TripOutcome.Completed) {
+                    completed.incrementAndGet();
+                }
+                if (finished.incrementAndGet() == trips.size()) {
+                    allDone.complete(null);
+                }
+                return Behaviors.same();
+            }), "outcomes");
+
+            ready.complete(stations);
+            return Behaviors.receive((ctx, start) -> {
+                for (Trip trip : trips) {
+                    ctx.spawn(CyclistActor.create(trip, map, stations, timeScale, outcomes), trip.cyclistId());
+                }
+                return Behaviors.same();
+            });
+        });
+    }
+
+    /**
+     * Bikes still docked, over all stations. This thread cannot read an actor's state, so it
+     * asks every StationActor (GetStatus) and waits for the replies.
+     */
+    private static int bikes(ActorSystem<?> system, Map<String, ActorRef<StationActor.Command>> stations) {
+        List<CompletableFuture<StationActor.StationStatus>> replies = stations.values().stream()
+                .map(ref -> AskPattern.<StationActor.Command, StationActor.StationStatus>ask(
+                                ref, StationActor.GetStatus::new, Duration.ofSeconds(30), system.scheduler())
+                        .toCompletableFuture())
+                .toList();
+        return replies.stream().mapToInt(r -> r.join().bikes()).sum();
     }
 
     // ---- Virtual threads ----
@@ -132,7 +238,7 @@ final class Scaling {
             riding = usedHeapAfterGc();
         }
         long wall = System.nanoTime() - start;
-        return new Result(cyclists, baseline, riding, ramp, wall, threads, early, completed.get());
+        return new Result("vthreads", cyclists, baseline, riding, ramp, wall, threads, early, completed.get());
     }
 
     /** Bikes still docked, over all stations. */
@@ -185,8 +291,8 @@ final class Scaling {
     /** One log line per run; fails the run if not every trip completed. */
     private static void log(Result r) {
         log.info(String.format(Numbers.FORMAT,
-                "vthreads, %,d cyclists: heap +%,.1f MB = %,.0f bytes/cyclist, ramp %,.0f ms, wall %,.0f ms, %d OS threads%s",
-                r.cyclists(), (r.ridingBytes() - r.baselineBytes()) / 1048576.0, r.bytesPerCyclist(),
+                "%s, %,d cyclists: heap +%,.1f MB = %,.0f bytes/cyclist, ramp %,.0f ms, wall %,.0f ms, %d OS threads%s",
+                r.model(), r.cyclists(), (r.ridingBytes() - r.baselineBytes()) / 1048576.0, r.bytesPerCyclist(),
                 r.rampNanos() / 1e6, r.wallNanos() / 1e6, r.platformThreads(),
                 r.finishedEarly() > 0 ? ", WARNING: " + r.finishedEarly() + " finished before the measurement" : ""));
         if (r.completed() != r.cyclists()) {
