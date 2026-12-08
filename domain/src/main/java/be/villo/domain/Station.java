@@ -50,6 +50,32 @@ public final class Station {
         return true;
     }
 
+    /**
+     * A rebalancing truck loads bikes: takes as many as it wants, but no more than there are.
+     * Returns how many it took (0 if the station is empty).
+     */
+    public int takeUpTo(int wanted) {
+        if (wanted < 0) {
+            throw new IllegalArgumentException("wanted must not be negative");
+        }
+        int taken = Math.min(wanted, bikes);
+        bikes -= taken;
+        return taken;
+    }
+
+    /**
+     * A rebalancing truck unloads bikes: docks as many as it offers, but no more than there are
+     * free docks. Returns how many it docked; the rest stays on the truck.
+     */
+    public int dockUpTo(int offered) {
+        if (offered < 0) {
+            throw new IllegalArgumentException("offered must not be negative");
+        }
+        int docked = Math.min(offered, capacity - bikes);
+        bikes += docked;
+        return docked;
+    }
+
     public String id() { return id; }
     public GeoPoint location() { return new GeoPoint(latitude, longitude); }
     public int capacity() { return capacity; }
