@@ -8,6 +8,7 @@ import org.apache.pekko.actor.typed.ActorRef;
 import org.apache.pekko.actor.typed.ActorSystem;
 import org.apache.pekko.actor.typed.Behavior;
 import org.apache.pekko.actor.typed.BehaviorInterceptor;
+import org.apache.pekko.actor.typed.SupervisorStrategy;
 import org.apache.pekko.actor.typed.Terminated;
 import org.apache.pekko.actor.typed.TypedActorContext;
 import org.apache.pekko.actor.typed.javadsl.AbstractBehavior;
@@ -292,10 +293,18 @@ final class FaultDemo {
 
     /**
      * The real StationActor, with an interceptor in front of it: Pekko passes every message
-     * through the interceptor first. No supervision: Pekko stops the actor at its first crash.
+     * through the interceptor first.
+     *
+     * supervise says what happens when the actor throws a StationFailure: stop, Pekko's default
+     * anyway. Written out only to switch off Pekko's own error log for it, which would print
+     * every crash in two lines (the message and the exception); the summary line already says
+     * the station stopped.
      */
     private static Behavior<StationActor.Command> faulty(Station station, Faults faults) {
-        return Behaviors.intercept(() -> new FaultInterceptor(station.id(), faults), StationActor.create(station));
+        Behavior<StationActor.Command> withFault =
+                Behaviors.intercept(() -> new FaultInterceptor(station.id(), faults), StationActor.create(station));
+        return Behaviors.supervise(withFault)
+                .onFailure(StationFailure.class, SupervisorStrategy.stop().withLoggingEnabled(false));
     }
 
     /** Throws before the StationActor sees the message, so it changes nothing. */
