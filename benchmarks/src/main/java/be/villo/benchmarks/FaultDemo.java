@@ -3,14 +3,27 @@ package be.villo.benchmarks;
 import be.villo.domain.Numbers;
 import be.villo.domain.Station;
 import be.villo.domain.Trip;
+import be.villo.pekko.StationActor;
+import org.apache.pekko.actor.typed.ActorRef;
+import org.apache.pekko.actor.typed.ActorSystem;
+import org.apache.pekko.actor.typed.Behavior;
+import org.apache.pekko.actor.typed.BehaviorInterceptor;
+import org.apache.pekko.actor.typed.Terminated;
+import org.apache.pekko.actor.typed.TypedActorContext;
+import org.apache.pekko.actor.typed.javadsl.AbstractBehavior;
+import org.apache.pekko.actor.typed.javadsl.ActorContext;
+import org.apache.pekko.actor.typed.javadsl.Behaviors;
+import org.apache.pekko.actor.typed.javadsl.Receive;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -32,6 +45,14 @@ import java.util.function.BooleanSupplier;
  * crash only ended one method call, and the lock was released. So the retry almost always works.
  * The catch is that every caller has to remember to write it.
  *
+ * Pekko, without supervision: the real StationActor, with the crash injected in front of it.
+ * An actor that throws is stopped: that is Pekko Typed's default. So after its first crash S01
+ * is gone for good, and every later message to it ends up in the dead letters. The cyclists are
+ * actors too and notice nothing of the crash itself, so they ask with a timeout: without one, a
+ * cyclist would wait forever for an answer that never comes. After a timeout they retry, like
+ * vthreads-retry, but a stopped station never answers again: every rent there is given up, and
+ * every bike for S01 stays with its cyclist.
+ *
  * The stations are big (CAPACITY docks, half full), so they are never empty or full: the only
  * thing that can go wrong is the injected crash.
  */
@@ -48,6 +69,12 @@ final class FaultDemo {
     private static final String FAULTY = "S01";
     /** Tries after a caught failure; then the cyclist gives up that rent or return. */
     private static final int MAX_RETRIES = 3;
+    /**
+     * How long a Pekko cyclist waits for a station's answer. Far more than a normal answer takes
+     * (microseconds), and short, because a cyclist waits it out MAX_RETRIES + 1 times per
+     * request to a stopped station.
+     */
+    private static final Duration ASK_TIMEOUT = Duration.ofMillis(50);
     private static final long SEED = 42;
 
     /**
@@ -105,10 +132,12 @@ final class FaultDemo {
      *   givenUp: trips given up after MAX_RETRIES retries (if at the return, the bike stays with
      *   the cyclist);
      *   deadCyclists: cyclists whose thread ended with an exception;
+     *   timeouts: Pekko only, requests that got no answer in ASK_TIMEOUT;
+     *   stationStopped: Pekko only, the faulty station actor was stopped;
      *   bikesMissing: bikes in no station at the end.
      */
     private record Result(String variant, int crashes, int completed, int caught, int givenUp, int deadCyclists,
-                          int bikesMissing, long wallNanos) {}
+                          int timeouts, boolean stationStopped, int bikesMissing, long wallNanos) {}
 
     /** Only static methods: no instances. */
     private FaultDemo() {
@@ -119,6 +148,7 @@ final class FaultDemo {
                 STATIONS, CYCLISTS, TRIPS_PER_CYCLIST, FAULTY, CRASH_EVERY);
         log(virtualThreads(false));
         log(virtualThreads(true));
+        log(pekko());
     }
 
     // ---- Virtual threads ----
@@ -164,7 +194,7 @@ final class FaultDemo {
         }
         long wall = System.nanoTime() - start;
         return new Result(retry ? "vthreads-retry" : "vthreads-uncaught", faults.crashes.get(), completed.get(),
-                caught.get(), givenUp.get(), deadCyclists.get(), bikesBefore - bikesIn(stationList), wall);
+                caught.get(), givenUp.get(), deadCyclists.get(), 0, false, bikesBefore - bikesIn(stationList), wall);
     }
 
     /**
@@ -188,6 +218,202 @@ final class FaultDemo {
                     return false;
                 }
             }
+        }
+    }
+
+    // ---- Pekko ----
+
+    /**
+     * One StationActor per station (each with the fault in front of it) and one Cyclist actor
+     * per plan, under a guardian that adds up the cyclists' Done reports and watches S01.
+     */
+    private static Result pekko() {
+        List<Station> stationList = stations();
+        Faults faults = new Faults();
+        List<List<Trip>> plans = plans(stationList);
+        int bikesBefore = bikesIn(stationList);
+        CompletableFuture<Totals> totals = new CompletableFuture<>();
+
+        ActorSystem<Cyclist.Done> system = ActorSystem.create(Behaviors.setup(context -> {
+            long start = System.nanoTime(); // not counting the start of the actor system
+            Map<String, ActorRef<StationActor.Command>> stations = new HashMap<>();
+            for (Station s : stationList) {
+                stations.put(s.id(), context.spawn(faulty(s, faults), "station-" + s.id()));
+            }
+            // watch: when S01 stops, the guardian gets a Terminated signal.
+            context.watch(stations.get(FAULTY));
+            for (int c = 0; c < plans.size(); c++) {
+                context.spawn(Cyclist.create(plans.get(c), stations, context.getSelf()), "cyclist-" + c);
+            }
+            return collecting(CYCLISTS, new Cyclist.Done(0, 0, 0), false, start, totals);
+        }), "faults");
+        Totals result = totals.join();
+        system.getWhenTerminated().toCompletableFuture().join();
+
+        Cyclist.Done sum = result.sum();
+        return new Result("pekko-stop", faults.crashes.get(), sum.completed(), 0, sum.givenUp(), 0, sum.timeouts(),
+                result.stationStopped(), bikesBefore - bikesIn(stationList), result.wallNanos());
+    }
+
+    /** What the guardian hands back: the sum of all Done reports, whether S01 stopped, and the time. */
+    private record Totals(Cyclist.Done sum, boolean stationStopped, long wallNanos) {}
+
+    /**
+     * The guardian after start-up: waits for cyclistsLeft Done reports, keeping their sum, and
+     * notes when S01 has stopped. Every message returns a new behavior with the new values.
+     */
+    private static Behavior<Cyclist.Done> collecting(int cyclistsLeft, Cyclist.Done sum, boolean stationStopped,
+                                                    long start, CompletableFuture<Totals> totals) {
+        return Behaviors.receive(Cyclist.Done.class)
+                .onMessage(Cyclist.Done.class, done -> {
+                    Cyclist.Done newSum = sum.plus(done);
+                    if (cyclistsLeft == 1) {
+                        totals.complete(new Totals(newSum, stationStopped, System.nanoTime() - start));
+                        return Behaviors.stopped(); // the guardian stops: the whole system terminates
+                    }
+                    return collecting(cyclistsLeft - 1, newSum, stationStopped, start, totals);
+                })
+                .onSignal(Terminated.class, signal -> collecting(cyclistsLeft, sum, true, start, totals))
+                .build();
+    }
+
+    /**
+     * The real StationActor, with an interceptor in front of it: Pekko passes every message
+     * through the interceptor first. No supervision: Pekko stops the actor at its first crash.
+     */
+    private static Behavior<StationActor.Command> faulty(Station station, Faults faults) {
+        return Behaviors.intercept(() -> new FaultInterceptor(station.id(), faults), StationActor.create(station));
+    }
+
+    /** Throws before the StationActor sees the message, so it changes nothing. */
+    private static final class FaultInterceptor extends BehaviorInterceptor<StationActor.Command, StationActor.Command> {
+        private final String stationId;
+        private final Faults faults;
+
+        FaultInterceptor(String stationId, Faults faults) {
+            super(StationActor.Command.class);
+            this.stationId = stationId;
+            this.faults = faults;
+        }
+
+        @Override
+        public Behavior<StationActor.Command> aroundReceive(TypedActorContext<StationActor.Command> context,
+                                                            StationActor.Command msg,
+                                                            ReceiveTarget<StationActor.Command> target) {
+            faults.maybeFail(stationId);
+            return target.apply(context, msg); // on to the StationActor
+        }
+    }
+
+    /**
+     * A cyclist that does its trips one by one: rent, then return, every request with a timeout
+     * and up to MAX_RETRIES retries. Like Truck in TransferDemo, it keeps its progress in fields.
+     */
+    private static final class Cyclist extends AbstractBehavior<Cyclist.Event> {
+
+        /** What came back from a request: an answer, or nothing within ASK_TIMEOUT. */
+        sealed interface Event permits Answered, NoAnswer {}
+        /** yes: Rented or Docked. */
+        record Answered(boolean yes) implements Event {}
+        record NoAnswer() implements Event {}
+
+        /** The cyclist's report when its plan is done. */
+        record Done(int completed, int givenUp, int timeouts) {
+            Done plus(Done other) {
+                return new Done(completed + other.completed, givenUp + other.givenUp, timeouts + other.timeouts);
+            }
+        }
+
+        private final List<Trip> plan;
+        private final Map<String, ActorRef<StationActor.Command>> stations;
+        private final ActorRef<Done> done;
+
+        /** The trip in progress, whether the cyclist is renting or returning, and the tries so far. */
+        private int index;
+        private boolean renting = true;
+        private int retries;
+
+        private int completed;
+        private int givenUp;
+        private int timeouts;
+
+        static Behavior<Event> create(List<Trip> plan, Map<String, ActorRef<StationActor.Command>> stations,
+                                      ActorRef<Done> done) {
+            return Behaviors.setup(context -> new Cyclist(context, plan, stations, done));
+        }
+
+        private Cyclist(ActorContext<Event> context, List<Trip> plan,
+                        Map<String, ActorRef<StationActor.Command>> stations, ActorRef<Done> done) {
+            super(context);
+            this.plan = plan;
+            this.stations = stations;
+            this.done = done;
+            send();
+        }
+
+        @Override
+        public Receive<Event> createReceive() {
+            return newReceiveBuilder()
+                    .onMessage(Answered.class, this::onAnswered)
+                    .onMessage(NoAnswer.class, this::onNoAnswer)
+                    .build();
+        }
+
+        /**
+         * Sends the rent or the return with ask: Pekko makes a temporary reply address, and if no
+         * reply arrives within ASK_TIMEOUT, the last lambda gets a failure instead. Either way it
+         * turns the outcome into an Event for this cyclist's mailbox.
+         */
+        private void send() {
+            Trip trip = plan.get(index);
+            if (renting) {
+                getContext().ask(StationActor.RentResult.class, stations.get(trip.originId()), ASK_TIMEOUT,
+                        StationActor.RentBike::new,
+                        (reply, failure) -> failure != null ? new NoAnswer() : new Answered(reply instanceof StationActor.Rented));
+            } else {
+                getContext().ask(StationActor.ReturnResult.class, stations.get(trip.destinationId()), ASK_TIMEOUT,
+                        StationActor.ReturnBike::new,
+                        (reply, failure) -> failure != null ? new NoAnswer() : new Answered(reply instanceof StationActor.Docked));
+            }
+        }
+
+        private Behavior<Event> onAnswered(Answered msg) {
+            if (!msg.yes()) {
+                throw new IllegalStateException("a station was empty or full: CAPACITY is too small");
+            }
+            if (renting) {
+                renting = false; // got the bike: now return it
+                retries = 0;
+                send();
+                return this;
+            }
+            completed++;
+            return nextTrip();
+        }
+
+        /** No answer in time: try again, or give up this trip (if returning, the bike stays with the cyclist). */
+        private Behavior<Event> onNoAnswer(NoAnswer msg) {
+            timeouts++;
+            if (retries < MAX_RETRIES) {
+                retries++;
+                send();
+                return this;
+            }
+            givenUp++;
+            return nextTrip();
+        }
+
+        /** Starts the next trip, or reports Done and stops when the plan is finished. */
+        private Behavior<Event> nextTrip() {
+            index++;
+            renting = true;
+            retries = 0;
+            if (index == plan.size()) {
+                done.tell(new Done(completed, givenUp, timeouts));
+                return Behaviors.stopped();
+            }
+            send();
+            return this;
         }
     }
 
@@ -227,7 +453,7 @@ final class FaultDemo {
         return stations.stream().mapToInt(Station::bikes).sum();
     }
 
-    /** One line per variant; caught and given up only where they apply. */
+    /** One line per variant; caught, given up, timeouts and stopped only where they apply. */
     private static void log(Result r) {
         StringBuilder line = new StringBuilder(String.format(Numbers.FORMAT, "%s: %,d of %,d trips done in %,.0f ms, %,d crashes",
                 r.variant(), r.completed(), CYCLISTS * TRIPS_PER_CYCLIST, r.wallNanos() / 1e6, r.crashes()));
@@ -236,6 +462,12 @@ final class FaultDemo {
         }
         if (r.givenUp() > 0) {
             line.append(String.format(Numbers.FORMAT, ", %,d given up", r.givenUp()));
+        }
+        if (r.timeouts() > 0) {
+            line.append(String.format(Numbers.FORMAT, ", %,d timeouts", r.timeouts()));
+        }
+        if (r.stationStopped()) {
+            line.append(", station ").append(FAULTY).append(" stopped");
         }
         line.append(String.format(Numbers.FORMAT, ", %,d cyclists dead, %,d bikes missing",
                 r.deadCyclists(), r.bikesMissing()));
