@@ -22,6 +22,11 @@
             <groupId>org.apache.pekko</groupId>
             <artifactId>pekko-actor-typed_${scala.binary.version}</artifactId>
         </dependency>
+        <!-- Event sourcing: an actor that stores its changes as events and replays them after a restart. -->
+        <dependency>
+            <groupId>org.apache.pekko</groupId>
+            <artifactId>pekko-persistence-typed_${scala.binary.version}</artifactId>
+        </dependency>
         <dependency>
             <groupId>ch.qos.logback</groupId>
             <artifactId>logback-classic</artifactId>
