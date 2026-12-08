@@ -24,6 +24,7 @@ import java.util.concurrent.ExecutionException;
  *   mvn -pl benchmarks exec:java "-Dexec.args=sweep"           (see ContentionSweep)
  *   mvn -pl benchmarks exec:java "-Dexec.args=scaling"         (see Scaling)
  *   mvn -pl benchmarks exec:java "-Dexec.args=transfers"       (see TransferDemo)
+ *   mvn -pl benchmarks exec:java "-Dexec.args=faults"          (see FaultDemo)
  *
  * Unlike the simulation, nobody rides: every worker does its trips back to back, as fast as
  * it can. Per trip it rents a bike at the origin and returns it at the destination: two
@@ -96,8 +97,9 @@ public final class BenchmarkMain {
             case "sweep" -> ContentionSweep.run();
             case "scaling" -> Scaling.run();
             case "transfers" -> TransferDemo.run();
+            case "faults" -> FaultDemo.run();
             default -> {
-                System.err.println("unknown benchmark '" + benchmark + "', expected: throughput, simulation, sweep, scaling or transfers");
+                System.err.println("unknown benchmark '" + benchmark + "', expected: throughput, simulation, sweep, scaling, transfers or faults");
                 System.exit(2);
             }
         }
