@@ -25,6 +25,12 @@ import org.apache.pekko.persistence.typed.javadsl.EventSourcedBehavior;
  * actor, not a restarted JVM. A real system would use a database journal; the code stays the same.
  *
  * TakeBikes and DockBikes (the trucks) are not handled: nobody sends them to this actor.
+ *
+ * beforeChange runs at the start of every rent and return, so a test or demo can make the
+ * station fail there (FaultDemo does). It runs only for messages the actor really handles: not
+ * for messages that arrive while it is still replaying its events (Pekko stashes those and hands
+ * them over afterwards). A failure in front of the actor would also hit those, and crash the
+ * station again in the middle of every replay.
  */
 public final class PersistentStationActor
         extends EventSourcedBehavior<StationActor.Command, PersistentStationActor.Event, PersistentStationActor.State> {
@@ -55,19 +61,26 @@ public final class PersistentStationActor
     private final String stationId;
     /** The state before the first event: only used when the journal has no events yet. */
     private final State initial;
+    private final Runnable beforeChange;
 
     /**
      * The persistence id names this station's events in the journal: a new actor with the same
      * id gets the same events back, so it is the same station again.
      */
     public static PersistentStationActor create(String stationId, int capacity, int bikes) {
-        return new PersistentStationActor(stationId, new State(bikes, capacity));
+        return create(stationId, capacity, bikes, () -> {});
     }
 
-    private PersistentStationActor(String stationId, State initial) {
+    /** The same, with beforeChange run at the start of every rent and return (see above). */
+    public static PersistentStationActor create(String stationId, int capacity, int bikes, Runnable beforeChange) {
+        return new PersistentStationActor(stationId, new State(bikes, capacity), beforeChange);
+    }
+
+    private PersistentStationActor(String stationId, State initial, Runnable beforeChange) {
         super(PersistenceId.ofUniqueId("station-" + stationId));
         this.stationId = stationId;
         this.initial = initial;
+        this.beforeChange = beforeChange;
     }
 
     @Override
@@ -93,6 +106,7 @@ public final class PersistentStationActor
      * goes out only once the event is safely in the journal.
      */
     private Effect<Event, State> onRentBike(State state, StationActor.RentBike msg) {
+        beforeChange.run();
         if (state.bikes() == 0) {
             return Effect().none().thenRun(s -> msg.replyTo().tell(new StationActor.NoBikeAvailable(stationId)));
         }
@@ -101,6 +115,7 @@ public final class PersistentStationActor
     }
 
     private Effect<Event, State> onReturnBike(State state, StationActor.ReturnBike msg) {
+        beforeChange.run();
         if (state.bikes() == state.capacity()) {
             return Effect().none().thenRun(s -> msg.replyTo().tell(new StationActor.StationFull(stationId)));
         }

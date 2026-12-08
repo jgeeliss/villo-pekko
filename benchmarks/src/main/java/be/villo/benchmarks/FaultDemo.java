@@ -3,7 +3,10 @@ package be.villo.benchmarks;
 import be.villo.domain.Numbers;
 import be.villo.domain.Station;
 import be.villo.domain.Trip;
+import be.villo.pekko.PersistentStationActor;
 import be.villo.pekko.StationActor;
+import com.typesafe.config.Config;
+import com.typesafe.config.ConfigFactory;
 import org.apache.pekko.actor.typed.ActorRef;
 import org.apache.pekko.actor.typed.ActorSystem;
 import org.apache.pekko.actor.typed.Behavior;
@@ -13,6 +16,7 @@ import org.apache.pekko.actor.typed.Terminated;
 import org.apache.pekko.actor.typed.TypedActorContext;
 import org.apache.pekko.actor.typed.javadsl.AbstractBehavior;
 import org.apache.pekko.actor.typed.javadsl.ActorContext;
+import org.apache.pekko.actor.typed.javadsl.AskPattern;
 import org.apache.pekko.actor.typed.javadsl.Behaviors;
 import org.apache.pekko.actor.typed.javadsl.Receive;
 import org.slf4j.Logger;
@@ -58,8 +62,12 @@ import java.util.function.BooleanSupplier;
  * of stopping it. The mailbox stays, so later messages still arrive; only the message that was
  * being handled is lost, and the cyclist's timeout and retry cover that. The restarted actor
  * starts from StationActor.create(station) again, with the same Station object: the bike count
- * survives only because it lives outside the actor. (A real crash would lose it; see Pekko
- * Persistence, later.)
+ * survives only because it lives outside the actor. (A real crash would lose it.)
+ *
+ * Pekko, persistent: restarted the same way, but the station is a PersistentStationActor. Its
+ * count lives in no object outside the actor: after every restart Pekko replays the station's
+ * stored events (BikeRented, BikeReturned) and the count is back. The price: every rent and
+ * return first goes to the journal (here in memory) before the answer goes out.
  *
  * Fallback, in every variant: when a return still fails after the retries, the cyclist rides on
  * to the next station by id and tries there. Only if that fails too, the bike stays with it.
@@ -88,6 +96,30 @@ final class FaultDemo {
      */
     private static final Duration ASK_TIMEOUT = Duration.ofMillis(50);
     private static final long SEED = 42;
+
+    /** What a Pekko station does after a crash, and how it keeps its bike count. */
+    private enum Recovery {
+        /** Stopped for good (Pekko's default). */
+        STOP("pekko-stop"),
+        /** Restarted; the count survives in the Station object outside the actor. */
+        RESTART("pekko-restart"),
+        /** Restarted; the count is rebuilt from stored events. */
+        PERSISTENT("pekko-persistent");
+
+        final String variant;
+
+        Recovery(String variant) {
+            this.variant = variant;
+        }
+    }
+
+    /**
+     * The journal for PersistentStationActor: Pekko's in-memory one. It lives as long as the
+     * actor system, so it survives a restarted actor; that is all this demo needs.
+     */
+    private static final Config JOURNAL = ConfigFactory
+            .parseString("pekko.persistence.journal.plugin = \"pekko.persistence.journal.inmem\"")
+            .withFallback(ConfigFactory.load());
 
     /**
      * The injected crash. The extra constructor arguments switch off the stack trace: a few
@@ -161,8 +193,9 @@ final class FaultDemo {
                 STATIONS, CYCLISTS, TRIPS_PER_CYCLIST, FAULTY_STATION, CRASH_EVERY);
         log(virtualThreads(false));
         log(virtualThreads(true));
-        log(pekko(false));
-        log(pekko(true));
+        for (Recovery recovery : Recovery.values()) {
+            log(pekko(recovery));
+        }
     }
 
     // ---- Virtual threads ----
@@ -249,33 +282,56 @@ final class FaultDemo {
      * a crash) and one Cyclist actor per plan, under a guardian that adds up the cyclists' Done
      * reports and watches S01.
      */
-    private static Result pekko(boolean restart) {
+    private static Result pekko(Recovery recovery) {
         List<Station> stationList = stations();
         Faults faults = new Faults();
         List<List<Trip>> plans = plans(stationList);
         int bikesBefore = bikesIn(stationList);
         CompletableFuture<Totals> totals = new CompletableFuture<>();
+        CompletableFuture<Map<String, ActorRef<StationActor.Command>>> stationRefs = new CompletableFuture<>();
 
         ActorSystem<Cyclist.Done> system = ActorSystem.create(Behaviors.setup(context -> {
             long start = System.nanoTime(); // not counting the start of the actor system
             Map<String, ActorRef<StationActor.Command>> stations = new HashMap<>();
             for (Station s : stationList) {
-                stations.put(s.id(), context.spawn(faulty(s, faults, restart), "station-" + s.id()));
+                stations.put(s.id(), context.spawn(faulty(s, faults, recovery), "station-" + s.id()));
             }
+            stationRefs.complete(stations);
             // watch: when S01 stops, the guardian gets a Terminated signal.
             context.watch(stations.get(FAULTY_STATION));
             for (int c = 0; c < plans.size(); c++) {
                 context.spawn(Cyclist.create(plans.get(c), stations, context.getSelf()), "cyclist-" + c);
             }
             return collecting(CYCLISTS, new Cyclist.Done(0, 0, 0, 0), false, start, totals);
-        }), "faults");
+        }), "faults", JOURNAL);
         Totals result = totals.join();
+
+        // Count the bikes. A PersistentStationActor keeps its count inside: ask every station,
+        // while the system still runs. The others count in their Station objects: read those
+        // after the system has stopped (a stopped S01 would never answer).
+        int bikesAfter = recovery == Recovery.PERSISTENT ? bikes(system, stationRefs.join()) : -1;
+        system.terminate();
         system.getWhenTerminated().toCompletableFuture().join();
+        if (recovery != Recovery.PERSISTENT) {
+            bikesAfter = bikesIn(stationList);
+        }
 
         Cyclist.Done sum = result.sum();
-        return new Result(restart ? "pekko-restart" : "pekko-stop", faults.crashes.get(), sum.completed(), sum.returnedElsewhere(), 0,
-                sum.givenUp(), 0, sum.timeouts(), result.stationStopped(), bikesBefore - bikesIn(stationList),
+        return new Result(recovery.variant, faults.crashes.get(), sum.completed(), sum.returnedElsewhere(), 0,
+                sum.givenUp(), 0, sum.timeouts(), result.stationStopped(), bikesBefore - bikesAfter,
                 result.wallNanos());
+    }
+
+    /** All bikes in all stations, by asking each one (GetStatus) and adding up the answers. */
+    private static int bikes(ActorSystem<?> system, Map<String, ActorRef<StationActor.Command>> stations) {
+        return stations.values().stream()
+                .map(station -> AskPattern.<StationActor.Command, StationActor.StationStatus>ask(
+                        station, StationActor.GetStatus::new, Duration.ofSeconds(5), system.scheduler())
+                        .toCompletableFuture())
+                .toList() // first send every question, then wait for the answers
+                .stream()
+                .mapToInt(reply -> reply.join().bikes())
+                .sum();
     }
 
     /** What the guardian hands back: the sum of all Done reports, whether S01 stopped, and the time. */
@@ -292,7 +348,7 @@ final class FaultDemo {
                     Cyclist.Done newSum = sum.plus(done);
                     if (cyclistsLeft == 1) {
                         totals.complete(new Totals(newSum, stationStopped, System.nanoTime() - start));
-                        return Behaviors.stopped(); // the guardian stops: the whole system terminates
+                        return Behaviors.same(); // pekko() still counts the bikes, then terminates
                     }
                     return collecting(cyclistsLeft - 1, newSum, stationStopped, start, totals);
                 })
@@ -307,11 +363,18 @@ final class FaultDemo {
      * supervise says what happens when the actor throws a StationFailure: stop (Pekko's default
      * anyway) or restart. Logging is switched off: Pekko would print every crash in two lines (the
      * message and the exception), and the summary line already counts them.
+     *
+     * PERSISTENT uses a PersistentStationActor instead, with the same start: CAPACITY docks, half
+     * full. That start only counts before the first event; after a restart the events decide.
+     * Its fault goes inside, not in front: an interceptor would also crash it on messages that
+     * arrive while it replays its events, and then it restarts in the middle of every replay.
      */
-    private static Behavior<StationActor.Command> faulty(Station station, Faults faults, boolean restart) {
-        Behavior<StationActor.Command> withFault =
-                Behaviors.intercept(() -> new FaultInterceptor(station.id(), faults), StationActor.create(station));
-        SupervisorStrategy strategy = restart ? SupervisorStrategy.restart() : SupervisorStrategy.stop();
+    private static Behavior<StationActor.Command> faulty(Station station, Faults faults, Recovery recovery) {
+        Behavior<StationActor.Command> withFault = recovery == Recovery.PERSISTENT
+                ? PersistentStationActor.create(station.id(), station.capacity(), station.bikes(),
+                        () -> faults.maybeFail(station.id()))
+                : Behaviors.intercept(() -> new FaultInterceptor(station.id(), faults), StationActor.create(station));
+        SupervisorStrategy strategy = recovery == Recovery.STOP ? SupervisorStrategy.stop() : SupervisorStrategy.restart();
         return Behaviors.supervise(withFault).onFailure(StationFailure.class, strategy.withLoggingEnabled(false));
     }
 
