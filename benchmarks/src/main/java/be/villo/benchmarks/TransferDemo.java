@@ -13,6 +13,7 @@ import org.apache.pekko.actor.typed.javadsl.Receive;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -33,7 +34,7 @@ import java.util.concurrent.locks.ReentrantLock;
  * Truck transfers (H4): rebalancing trucks move up to LOAD bikes from one station to another.
  * Unlike renting and returning, that is an operation on two stations at once.
  *
- *   mvn -pl benchmarks exec:java "-Dexec.args=transfers"
+ *   mvn -pl benchmarks exec:java "-Dexec.args=transfers"   (also writes results/transfer-demo.csv)
  *
  * With virtual threads, a truck has to hold the locks of both stations while it moves the bikes,
  * so that no bike is ever in between (in no station). The naive way: lock the origin, then the
@@ -161,10 +162,28 @@ final class TransferDemo {
     static void run() throws InterruptedException {
         System.out.printf(Numbers.FORMAT, "Transfers: %d stations of %d docks, %d trucks x %d transfers of up to %d bikes%n",
                 STATIONS, CAPACITY, TRUCKS, TRANSFERS_PER_TRUCK, LOAD);
+        List<Result> results = new ArrayList<>();
         for (Locking locking : Locking.values()) {
-            log(virtualThreads(locking));
+            results.add(virtualThreads(locking));
+            log(results.getLast());
         }
-        log(pekko());
+        results.add(pekko());
+        log(results.getLast());
+
+        Path file = BenchmarkMain.RESULTS.resolve("transfer-demo.csv");
+        Csv.write(file,
+                List.of("variant", "trucks", "transfers", "completed", "bikes_moved", "deadlocked", "stuck_trucks",
+                        "retries", "brought_back", "bikes_on_trucks", "audits", "audits_off", "max_deviation",
+                        "bikes_before", "bikes_after", "wall_ms"),
+                results.stream().map(TransferDemo::csvRow).toList());
+        System.out.printf("%nWrote %s%n", file);
+    }
+
+    /** One line of transfer-demo.csv: every field of the result, time in ms. */
+    private static List<Object> csvRow(Result r) {
+        return List.of(r.variant(), TRUCKS, TRUCKS * TRANSFERS_PER_TRUCK, r.completed(), r.bikesMoved(),
+                r.deadlocked(), r.stuckTrucks(), r.retries(), r.broughtBack(), r.onTrucks(), r.audits(),
+                r.auditsOff(), r.maxDeviation(), r.bikesBefore(), r.bikesAfter(), r.wallNanos() / 1e6);
     }
 
     // ---- Virtual threads ----
