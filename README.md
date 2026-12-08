@@ -76,7 +76,7 @@ mvn -q -pl benchmarks exec:java "-Dexec.args=throughput" # the same: the argumen
 mvn -q -pl benchmarks exec:java "-Dexec.args=simulation" # both simulations, timed, CSV files in results/
 mvn -q -pl benchmarks exec:java "-Dexec.args=sweep"      # contention sweep (H2): 0-100% of returns to 3 or 1 hot spots
 mvn -q -pl benchmarks exec:java "-Dexec.args=scaling"    # scaling (H3): memory per riding cyclist
-mvn -q -pl benchmarks exec:java "-Dexec.args=transfers"  # truck transfers (H4): deadlock with two locks
+mvn -q -pl benchmarks exec:java "-Dexec.args=transfers"  # truck transfers (H4): two locks vs. a two-step Pekko truck
 ```
 
 While it runs, each version logs a progress line every 10 simulated minutes (about once a second),

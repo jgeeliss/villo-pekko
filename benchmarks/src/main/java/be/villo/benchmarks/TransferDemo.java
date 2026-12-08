@@ -2,6 +2,14 @@ package be.villo.benchmarks;
 
 import be.villo.domain.Numbers;
 import be.villo.domain.Station;
+import be.villo.pekko.StationActor;
+import org.apache.pekko.actor.typed.ActorRef;
+import org.apache.pekko.actor.typed.ActorSystem;
+import org.apache.pekko.actor.typed.Behavior;
+import org.apache.pekko.actor.typed.javadsl.AbstractBehavior;
+import org.apache.pekko.actor.typed.javadsl.ActorContext;
+import org.apache.pekko.actor.typed.javadsl.Behaviors;
+import org.apache.pekko.actor.typed.javadsl.Receive;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -11,6 +19,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -39,6 +48,14 @@ import java.util.concurrent.locks.ReentrantLock;
  * Another fix, without a global order: tryLock. The truck holds the origin and only tries the
  * destination. If that one is taken, it lets go of the origin too, waits a random moment and
  * tries again. Nobody waits while holding a lock, so no deadlock, but it costs retries.
+ *
+ * Pekko has no locks to take: a truck is an actor that does the transfer in two steps. It sends
+ * TakeBikes to the origin's StationActor, and when the reply comes, DockBikes to the
+ * destination's. No actor ever waits while holding something, so a deadlock is impossible. The
+ * price: the transfer is not atomic. Between the two messages the bikes are on the truck, in no
+ * station, and the destination may have filled up meanwhile. Then the truck brings the rest back
+ * to the origin (a compensation), and whatever does not fit there either stays on the truck for
+ * its next transfer.
  *
  * Small on purpose: 10 stations and 50 trucks, so trucks often meet at the same stations.
  */
@@ -95,11 +112,15 @@ final class TransferDemo {
      *   deadlocked: the watchdog saw no progress and stopped the run;
      *   stuckTrucks: trucks that never finished their plan;
      *   retries: tryLock only, times a truck let go of both stations and tried again;
-     *   bikesBefore, bikesAfter: all bikes in all stations, at the start and the end (equal if
-     *   no bike got lost).
+     *   broughtBack: Pekko only, transfers where the destination was full and the truck brought
+     *   the rest back to the origin;
+     *   onTrucks: Pekko only, bikes still on a truck at the end;
+     *   bikesBefore, bikesAfter: all bikes in all stations, at the start and the end. No bike got
+     *   lost if bikesBefore = bikesAfter + onTrucks.
      */
     private record Result(String variant, int completed, int bikesMoved, boolean deadlocked, int stuckTrucks,
-                          int retries, int bikesBefore, int bikesAfter, long wallNanos) {}
+                          int retries, int broughtBack, int onTrucks, int bikesBefore, int bikesAfter,
+                          long wallNanos) {}
 
     /** Only static methods: no instances. */
     private TransferDemo() {
@@ -111,6 +132,7 @@ final class TransferDemo {
         for (Locking locking : Locking.values()) {
             log(virtualThreads(locking));
         }
+        log(pekko());
     }
 
     // ---- Virtual threads ----
@@ -163,7 +185,7 @@ final class TransferDemo {
         }
         long wall = System.nanoTime() - start;
         return new Result(locking.variant, completed.get(), bikesMoved.get(), deadlocked,
-                (int) trucksDone.getCount(), retries.get(), bikesBefore, bikesIn(stationList), wall);
+                (int) trucksDone.getCount(), retries.get(), 0, 0, bikesBefore, bikesIn(stationList), wall);
     }
 
     /** One transfer: takes both locks the given way, then moves the bikes holding both. */
@@ -239,6 +261,178 @@ final class TransferDemo {
         bikesMoved.addAndGet(bikes);
     }
 
+    // ---- Pekko ----
+
+    /**
+     * One StationActor per station and one Truck actor per plan, under a guardian that adds up
+     * the trucks' Done reports. After the last one it stops, which terminates the actor system.
+     * No watchdog needed: nothing can deadlock.
+     */
+    private static Result pekko() {
+        List<Station> stationList = stations();
+        int bikesBefore = bikesIn(stationList);
+        List<List<Transfer>> plans = plans(stationList);
+        CompletableFuture<Totals> totals = new CompletableFuture<>();
+
+        ActorSystem<Truck.Done> system = ActorSystem.create(Behaviors.setup(context -> {
+            // The clock starts here, not before ActorSystem.create: starting the system itself
+            // takes a few hundred ms, and the virtual threads do not pay for that either.
+            long start = System.nanoTime();
+            Map<String, ActorRef<StationActor.Command>> stations = new HashMap<>();
+            stationList.forEach(s -> stations.put(s.id(), context.spawn(StationActor.create(s), "station-" + s.id())));
+            for (int t = 0; t < plans.size(); t++) {
+                context.spawn(Truck.create(plans.get(t), stations, context.getSelf()), "truck-" + t);
+            }
+            return collecting(TRUCKS, new Truck.Done(0, 0, 0, 0), start, totals);
+        }), "transfers");
+        Totals result = totals.join();
+        Truck.Done sum = result.sum();
+        system.getWhenTerminated().toCompletableFuture().join();
+
+        // The system has terminated, so no actor touches the stations any more: safe to read
+        // them directly. (Termination completes only after every actor has stopped, so their
+        // last changes are visible here.)
+        return new Result("pekko-two-step", sum.completed(), sum.bikesMoved(), false, 0, 0,
+                sum.broughtBack(), sum.onTruck(), bikesBefore, bikesIn(stationList), result.wallNanos());
+    }
+
+    /** What the guardian hands back: the sum of all Done reports, and the time until the last one. */
+    private record Totals(Truck.Done sum, long wallNanos) {}
+
+    /**
+     * The guardian after start-up: waits for trucksLeft Done reports, keeping their sum. No
+     * mutable field: every report returns a new behavior with the new sum and count.
+     */
+    private static Behavior<Truck.Done> collecting(int trucksLeft, Truck.Done sum, long start,
+                                                  CompletableFuture<Totals> totals) {
+        return Behaviors.receiveMessage(done -> {
+            Truck.Done newSum = sum.plus(done);
+            if (trucksLeft == 1) {
+                totals.complete(new Totals(newSum, System.nanoTime() - start));
+                return Behaviors.stopped(); // the guardian stops: the whole system terminates
+            }
+            return collecting(trucksLeft - 1, newSum, start, totals);
+        });
+    }
+
+    /**
+     * A truck that drives its plan, one transfer at a time, in two steps: take bikes at the
+     * origin, then dock them at the destination. Its state (where it is in its plan, how many
+     * bikes it carries) lives in fields, like CyclistActor's.
+     */
+    private static final class Truck extends AbstractBehavior<Truck.Event> {
+
+        /** The replies a truck gets, translated from the StationActor reply types. */
+        sealed interface Event permits Taken, Docked {}
+        record Taken(int count) implements Event {}
+        record Docked(int count) implements Event {}
+
+        /** The truck's report when its plan is done. */
+        record Done(int completed, int bikesMoved, int broughtBack, int onTruck) {
+            Done plus(Done other) {
+                return new Done(completed + other.completed, bikesMoved + other.bikesMoved,
+                        broughtBack + other.broughtBack, onTruck + other.onTruck);
+            }
+        }
+
+        private final List<Transfer> plan;
+        private final Map<String, ActorRef<StationActor.Command>> stations;
+        private final ActorRef<Done> done;
+        /**
+         * A StationActor replies with BikesTaken or BikesDocked, but this actor only accepts
+         * Events. A message adapter is an extra address that converts the reply into an Event
+         * and drops it in this truck's mailbox.
+         */
+        private final ActorRef<StationActor.BikesTaken> takenAdapter;
+        private final ActorRef<StationActor.BikesDocked> dockedAdapter;
+
+        /** The transfer in progress: an index into plan. */
+        private int index;
+        /** Bikes on the truck right now. */
+        private int load;
+        /** True while docking the rest back at the origin, because the destination was full. */
+        private boolean bringingBack;
+
+        private int completed;
+        private int bikesMoved;
+        private int broughtBack;
+
+        static Behavior<Event> create(List<Transfer> plan, Map<String, ActorRef<StationActor.Command>> stations,
+                                      ActorRef<Done> done) {
+            return Behaviors.setup(context -> new Truck(context, plan, stations, done));
+        }
+
+        private Truck(ActorContext<Event> context, List<Transfer> plan,
+                      Map<String, ActorRef<StationActor.Command>> stations, ActorRef<Done> done) {
+            super(context);
+            this.plan = plan;
+            this.stations = stations;
+            this.done = done;
+            this.takenAdapter = context.messageAdapter(StationActor.BikesTaken.class, r -> new Taken(r.count()));
+            this.dockedAdapter = context.messageAdapter(StationActor.BikesDocked.class, r -> new Docked(r.count()));
+            take(); // the first step of the first transfer
+        }
+
+        @Override
+        public Receive<Event> createReceive() {
+            return newReceiveBuilder()
+                    .onMessage(Taken.class, this::onTaken)
+                    .onMessage(Docked.class, this::onDocked)
+                    .build();
+        }
+
+        /** Step 1: ask the origin for bikes, up to a full truck (bikes left from before count). */
+        private void take() {
+            stations.get(plan.get(index).from()).tell(new StationActor.TakeBikes(LOAD - load, takenAdapter));
+        }
+
+        /**
+         * Step 2: dock everything at the destination. From here until the reply, the bikes just
+         * taken are in no station.
+         */
+        private Behavior<Event> onTaken(Taken msg) {
+            load += msg.count();
+            if (load == 0) {
+                return nextTransfer(); // empty origin, nothing on the truck: nothing to move
+            }
+            stations.get(plan.get(index).to()).tell(new StationActor.DockBikes(load, dockedAdapter));
+            return this;
+        }
+
+        /**
+         * The reply from the destination, or from the origin when bringing bikes back. If the
+         * destination was full, bring the rest back to the origin: what does not fit there
+         * either stays on the truck.
+         */
+        private Behavior<Event> onDocked(Docked msg) {
+            load -= msg.count();
+            if (bringingBack) {
+                bringingBack = false;
+                return nextTransfer();
+            }
+            bikesMoved += msg.count();
+            if (load > 0) {
+                broughtBack++;
+                bringingBack = true;
+                stations.get(plan.get(index).from()).tell(new StationActor.DockBikes(load, dockedAdapter));
+                return this;
+            }
+            return nextTransfer();
+        }
+
+        /** Starts the next transfer, or reports Done and stops when the plan is finished. */
+        private Behavior<Event> nextTransfer() {
+            completed++;
+            index++;
+            if (index == plan.size()) {
+                done.tell(new Done(completed, bikesMoved, broughtBack, load));
+                return Behaviors.stopped();
+            }
+            take();
+            return this;
+        }
+    }
+
     // ---- Shared ----
 
     /** STATIONS stations of CAPACITY docks, START_BIKES bikes each. No location needed. */
@@ -275,10 +469,21 @@ final class TransferDemo {
         return stations.stream().mapToInt(Station::bikes).sum();
     }
 
+    /** One line per variant; retries, brought back and on trucks only where they apply. */
     private static void log(Result r) {
-        log.info(String.format(Numbers.FORMAT, "%s: %,d of %,d transfers, %,d bikes moved in %,.0f ms, %s, %,d retries, bikes %,d -> %,d",
+        StringBuilder line = new StringBuilder(String.format(Numbers.FORMAT, "%s: %,d of %,d transfers, %,d bikes moved in %,.0f ms, %s",
                 r.variant(), r.completed(), TRUCKS * TRANSFERS_PER_TRUCK, r.bikesMoved(), r.wallNanos() / 1e6,
-                r.deadlocked() ? "DEADLOCK: " + r.stuckTrucks() + " trucks stuck" : "no deadlock",
-                r.retries(), r.bikesBefore(), r.bikesAfter()));
+                r.deadlocked() ? "DEADLOCK: " + r.stuckTrucks() + " trucks stuck" : "no deadlock"));
+        if (r.retries() > 0) {
+            line.append(String.format(Numbers.FORMAT, ", %,d retries", r.retries()));
+        }
+        if (r.broughtBack() > 0) {
+            line.append(String.format(Numbers.FORMAT, ", %,d brought back", r.broughtBack()));
+        }
+        line.append(String.format(Numbers.FORMAT, ", bikes %,d -> %,d", r.bikesBefore(), r.bikesAfter()));
+        if (r.onTrucks() > 0) {
+            line.append(String.format(Numbers.FORMAT, " + %,d on trucks", r.onTrucks()));
+        }
+        log.info(line.toString());
     }
 }
