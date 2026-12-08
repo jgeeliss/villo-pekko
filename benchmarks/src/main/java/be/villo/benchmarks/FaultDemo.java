@@ -54,6 +54,13 @@ import java.util.function.BooleanSupplier;
  * vthreads-retry, but a stopped station never answers again: every rent there is given up, and
  * every bike for S01 goes to the fallback station instead.
  *
+ * Pekko, with supervision: the same actor, but its supervisor restarts it after a crash instead
+ * of stopping it. The mailbox stays, so later messages still arrive; only the message that was
+ * being handled is lost, and the cyclist's timeout and retry cover that. The restarted actor
+ * starts from StationActor.create(station) again, with the same Station object: the bike count
+ * survives only because it lives outside the actor. (A real crash would lose it; see Pekko
+ * Persistence, later.)
+ *
  * Fallback, in every variant: when a return still fails after the retries, the cyclist rides on
  * to the next station by id and tries there. Only if that fails too, the bike stays with it.
  *
@@ -71,7 +78,7 @@ final class FaultDemo {
     private static final int TRIPS_PER_CYCLIST = 100;
     /** The faulty station crashes on every this-many-th operation. */
     private static final int CRASH_EVERY = 100;
-    private static final String FAULTY = "S01";
+    private static final String FAULTY_STATION = "S01";
     /** Tries after a caught failure; then the cyclist gives up that rent or return. */
     private static final int MAX_RETRIES = 3;
     /**
@@ -99,7 +106,7 @@ final class FaultDemo {
 
         /** Throws on every CRASH_EVERY-th operation on the faulty station. */
         void maybeFail(String stationId) {
-            if (stationId.equals(FAULTY) && operations.incrementAndGet() % CRASH_EVERY == 0) {
+            if (stationId.equals(FAULTY_STATION) && operations.incrementAndGet() % CRASH_EVERY == 0) {
                 crashes.incrementAndGet();
                 throw new StationFailure(stationId);
             }
@@ -151,10 +158,11 @@ final class FaultDemo {
 
     static void run() throws InterruptedException {
         System.out.printf(Numbers.FORMAT, "Faults: %d stations, %,d cyclists x %d trips, station %s crashes on every %d-th operation%n",
-                STATIONS, CYCLISTS, TRIPS_PER_CYCLIST, FAULTY, CRASH_EVERY);
+                STATIONS, CYCLISTS, TRIPS_PER_CYCLIST, FAULTY_STATION, CRASH_EVERY);
         log(virtualThreads(false));
         log(virtualThreads(true));
-        log(pekko());
+        log(pekko(false));
+        log(pekko(true));
     }
 
     // ---- Virtual threads ----
@@ -237,10 +245,11 @@ final class FaultDemo {
     // ---- Pekko ----
 
     /**
-     * One StationActor per station (each with the fault in front of it) and one Cyclist actor
-     * per plan, under a guardian that adds up the cyclists' Done reports and watches S01.
+     * One StationActor per station (each with the fault in front of it, stopped or restarted on
+     * a crash) and one Cyclist actor per plan, under a guardian that adds up the cyclists' Done
+     * reports and watches S01.
      */
-    private static Result pekko() {
+    private static Result pekko(boolean restart) {
         List<Station> stationList = stations();
         Faults faults = new Faults();
         List<List<Trip>> plans = plans(stationList);
@@ -251,10 +260,10 @@ final class FaultDemo {
             long start = System.nanoTime(); // not counting the start of the actor system
             Map<String, ActorRef<StationActor.Command>> stations = new HashMap<>();
             for (Station s : stationList) {
-                stations.put(s.id(), context.spawn(faulty(s, faults), "station-" + s.id()));
+                stations.put(s.id(), context.spawn(faulty(s, faults, restart), "station-" + s.id()));
             }
             // watch: when S01 stops, the guardian gets a Terminated signal.
-            context.watch(stations.get(FAULTY));
+            context.watch(stations.get(FAULTY_STATION));
             for (int c = 0; c < plans.size(); c++) {
                 context.spawn(Cyclist.create(plans.get(c), stations, context.getSelf()), "cyclist-" + c);
             }
@@ -264,7 +273,7 @@ final class FaultDemo {
         system.getWhenTerminated().toCompletableFuture().join();
 
         Cyclist.Done sum = result.sum();
-        return new Result("pekko-stop", faults.crashes.get(), sum.completed(), sum.returnedElsewhere(), 0,
+        return new Result(restart ? "pekko-restart" : "pekko-stop", faults.crashes.get(), sum.completed(), sum.returnedElsewhere(), 0,
                 sum.givenUp(), 0, sum.timeouts(), result.stationStopped(), bikesBefore - bikesIn(stationList),
                 result.wallNanos());
     }
@@ -295,16 +304,15 @@ final class FaultDemo {
      * The real StationActor, with an interceptor in front of it: Pekko passes every message
      * through the interceptor first.
      *
-     * supervise says what happens when the actor throws a StationFailure: stop, Pekko's default
-     * anyway. Written out only to switch off Pekko's own error log for it, which would print
-     * every crash in two lines (the message and the exception); the summary line already says
-     * the station stopped.
+     * supervise says what happens when the actor throws a StationFailure: stop (Pekko's default
+     * anyway) or restart. Logging is switched off: Pekko would print every crash in two lines (the
+     * message and the exception), and the summary line already counts them.
      */
-    private static Behavior<StationActor.Command> faulty(Station station, Faults faults) {
+    private static Behavior<StationActor.Command> faulty(Station station, Faults faults, boolean restart) {
         Behavior<StationActor.Command> withFault =
                 Behaviors.intercept(() -> new FaultInterceptor(station.id(), faults), StationActor.create(station));
-        return Behaviors.supervise(withFault)
-                .onFailure(StationFailure.class, SupervisorStrategy.stop().withLoggingEnabled(false));
+        SupervisorStrategy strategy = restart ? SupervisorStrategy.restart() : SupervisorStrategy.stop();
+        return Behaviors.supervise(withFault).onFailure(StationFailure.class, strategy.withLoggingEnabled(false));
     }
 
     /** Throws before the StationActor sees the message, so it changes nothing. */
@@ -512,21 +520,21 @@ final class FaultDemo {
         StringBuilder line = new StringBuilder(String.format(Numbers.FORMAT, "%s: %,d of %,d trips done in %,.0f ms, %,d crashes",
                 r.variant(), r.completed(), CYCLISTS * TRIPS_PER_CYCLIST, r.wallNanos() / 1e6, r.crashes()));
         if (r.returnedElsewhere() > 0) {
-            line.append(String.format(Numbers.FORMAT, ", %,d returned elsewhere", r.returnedElsewhere()));
+            line.append(String.format(Numbers.FORMAT, ", %,d rerouted", r.returnedElsewhere()));
         }
         if (r.caught() > 0) {
             line.append(String.format(Numbers.FORMAT, ", %,d caught", r.caught()));
         }
         if (r.givenUp() > 0) {
-            line.append(String.format(Numbers.FORMAT, ", %,d given up", r.givenUp()));
+            line.append(String.format(Numbers.FORMAT, ", %,d gave up", r.givenUp()));
         }
         if (r.timeouts() > 0) {
             line.append(String.format(Numbers.FORMAT, ", %,d timeouts", r.timeouts()));
         }
         if (r.stationStopped()) {
-            line.append(", station ").append(FAULTY).append(" stopped");
+            line.append(", station ").append(FAULTY_STATION).append(" stopped");
         }
-        line.append(String.format(Numbers.FORMAT, ", %,d cyclists dead, %,d bikes missing",
+        line.append(String.format(Numbers.FORMAT, ", %,d dead, %,d bikes missing",
                 r.deadCyclists(), r.bikesMissing()));
         log.info(line.toString());
     }
