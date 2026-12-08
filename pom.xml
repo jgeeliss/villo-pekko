@@ -61,6 +61,11 @@
                 <version>${pekko.version}</version>
             </dependency>
             <dependency>
+                <groupId>org.apache.pekko</groupId>
+                <artifactId>pekko-persistence-testkit_${scala.binary.version}</artifactId>
+                <version>${pekko.version}</version>
+            </dependency>
+            <dependency>
                 <groupId>ch.qos.logback</groupId>
                 <artifactId>logback-classic</artifactId>
                 <version>${logback.version}</version>

@@ -7,6 +7,7 @@ import be.villo.pekko.PersistentStationActor;
 import be.villo.pekko.StationActor;
 import com.typesafe.config.Config;
 import com.typesafe.config.ConfigFactory;
+import org.apache.pekko.persistence.testkit.PersistenceTestKitSnapshotPlugin;
 import org.apache.pekko.actor.typed.ActorRef;
 import org.apache.pekko.actor.typed.ActorSystem;
 import org.apache.pekko.actor.typed.Behavior;
@@ -114,11 +115,16 @@ final class FaultDemo {
     }
 
     /**
-     * The journal for PersistentStationActor: Pekko's in-memory one. It lives as long as the
-     * actor system, so it survives a restarted actor; that is all this demo needs.
+     * The journal and snapshot store for PersistentStationActor, both in memory: they live as long
+     * as the actor system, so they survive a restarted actor; that is all this demo needs. The
+     * snapshot store is the persistence test kit's (Pekko's own one writes files); serialize = off
+     * keeps the snapshots as State objects, so they need no serializer.
      */
-    private static final Config JOURNAL = ConfigFactory
-            .parseString("pekko.persistence.journal.plugin = \"pekko.persistence.journal.inmem\"")
+    private static final Config PERSISTENCE = ConfigFactory.parseString("""
+                    pekko.persistence.journal.plugin = "pekko.persistence.journal.inmem"
+                    pekko.persistence.testkit.snapshots.serialize = off
+                    """)
+            .withFallback(PersistenceTestKitSnapshotPlugin.config())
             .withFallback(ConfigFactory.load());
 
     /**
@@ -303,7 +309,7 @@ final class FaultDemo {
                 context.spawn(Cyclist.create(plans.get(c), stations, context.getSelf()), "cyclist-" + c);
             }
             return collecting(CYCLISTS, new Cyclist.Done(0, 0, 0, 0), false, start, totals);
-        }), "faults", JOURNAL);
+        }), "faults", PERSISTENCE);
         Totals result = totals.join();
 
         // Count the bikes. A PersistentStationActor keeps its count inside: ask every station,

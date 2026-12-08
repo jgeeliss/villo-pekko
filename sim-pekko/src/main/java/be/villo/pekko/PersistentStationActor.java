@@ -5,6 +5,7 @@ import org.apache.pekko.persistence.typed.javadsl.CommandHandler;
 import org.apache.pekko.persistence.typed.javadsl.Effect;
 import org.apache.pekko.persistence.typed.javadsl.EventHandler;
 import org.apache.pekko.persistence.typed.javadsl.EventSourcedBehavior;
+import org.apache.pekko.persistence.typed.javadsl.RetentionCriteria;
 
 /**
  * A station that survives a crash: the same messages as StationActor, but its state is rebuilt
@@ -20,8 +21,12 @@ import org.apache.pekko.persistence.typed.javadsl.EventSourcedBehavior;
  *      stored event through the event handler, starting from emptyState(). The count is back
  *      before the first new message is handled.
  *
- * So the state is never stored, only the changes. Which journal stores them is configured by
- * whoever starts the actor system. The tests use the in-memory one: it survives a restarted
+ * Snapshots make step 3 shorter: every SNAPSHOT_EVERY events Pekko also stores the state
+ * itself. A restart then loads the last snapshot and only replays the events after it, instead
+ * of every event since the start. Without them, a busy station's replay grows with every rent.
+ *
+ * So the state is never stored, only the changes (and now and then a snapshot). Which journal stores them is configured by
+ * whoever starts the actor system, and so is the snapshot store. The tests use the in-memory one: it survives a restarted
  * actor, not a restarted JVM. A real system would use a database journal; the code stays the same.
  *
  * TakeBikes and DockBikes (the trucks) are not handled: nobody sends them to this actor.
@@ -58,6 +63,9 @@ public final class PersistentStationActor
         }
     }
 
+    /** A snapshot after every this many events. */
+    public static final int SNAPSHOT_EVERY = 100;
+
     private final String stationId;
     /** The state before the first event: only used when the journal has no events yet. */
     private final State initial;
@@ -81,6 +89,15 @@ public final class PersistentStationActor
         this.stationId = stationId;
         this.initial = initial;
         this.beforeChange = beforeChange;
+    }
+
+    /**
+     * When to take a snapshot: every SNAPSHOT_EVERY events, keeping the last 2 (older ones are
+     * deleted; the events stay).
+     */
+    @Override
+    public RetentionCriteria retentionCriteria() {
+        return RetentionCriteria.snapshotEvery(SNAPSHOT_EVERY, 2);
     }
 
     @Override

@@ -27,6 +27,12 @@
             <groupId>be.villo</groupId>
             <artifactId>sim-vthreads</artifactId>
         </dependency>
+        <!-- Its in-memory snapshot store, for FaultDemo's PersistentStationActors. Pekko itself only
+             has one that writes files, which would outlive the run. -->
+        <dependency>
+            <groupId>org.apache.pekko</groupId>
+            <artifactId>pekko-persistence-testkit_${scala.binary.version}</artifactId>
+        </dependency>
     </dependencies>
 
     <build>
