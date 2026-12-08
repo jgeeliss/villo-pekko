@@ -19,19 +19,22 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.lang.management.ManagementFactory;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.ToDoubleFunction;
 
 /**
- * The scaling benchmark (H3): CYCLISTS cyclists are riding at the same moment. How much memory
+ * The scaling benchmark (H3): up to 1.000.000 cyclists are riding at the same moment. How much memory
  * does one riding cyclist cost?
  *
  *   mvn -pl benchmarks exec:java "-Dexec.args=scaling"
@@ -57,7 +60,10 @@ final class Scaling {
 
     private static final Logger log = LoggerFactory.getLogger(Scaling.class);
 
-    private static final int CYCLISTS = 100_000;
+    /** Riding cyclists per run: from 10.000 to the 1.000.000 of H3. */
+    private static final List<Integer> SIZES = List.of(10_000, 100_000, 1_000_000);
+    /** Measured runs per model and size, after one warm-up run. Odd, so the median is one run. */
+    private static final int RUNS = 3;
     /**
      * Real time of the shortest ride. Long enough that starting every cyclist takes less: if a
      * ride ended before the last cyclist started, not everyone would be riding at the measurement.
@@ -86,13 +92,83 @@ final class Scaling {
     private Scaling() {
     }
 
+    /** One run of one model with this many cyclists: pekko or virtualThreads. */
+    private interface Model {
+        Result run(int cyclists) throws InterruptedException;
+    }
+
+    /**
+     * Per model: one warm-up run at the largest size, then RUNS runs per size. Logs every run,
+     * then prints the table (medians) and writes the CSV files. About 10 minutes.
+     */
     static void run() throws InterruptedException {
-        System.out.printf(Numbers.FORMAT, "Scaling: %d stations, %,d riding cyclists, shortest ride %d s, %d CPUs,"
-                        + " max heap %,d MB, Java %s%n",
-                ThroughputRun.STATIONS, CYCLISTS, MIN_RIDE.toSeconds(), Runtime.getRuntime().availableProcessors(),
+        System.out.printf(Numbers.FORMAT, "Scaling: %d stations, %s riding cyclists, 1 warm-up + %d runs,"
+                        + " shortest ride %d s, %d CPUs, max heap %,d MB, Java %s%n",
+                ThroughputRun.STATIONS, SIZES.stream().map(n -> String.format(Numbers.FORMAT, "%,d", n)).toList(),
+                RUNS, MIN_RIDE.toSeconds(), Runtime.getRuntime().availableProcessors(),
                 Runtime.getRuntime().maxMemory() >> 20, Runtime.version());
-        log(pekko(CYCLISTS));
-        log(virtualThreads(CYCLISTS));
+
+        Map<String, Model> models = new LinkedHashMap<>(); // keeps Pekko first
+        models.put("Pekko", Scaling::pekko);
+        models.put("vthreads", Scaling::virtualThreads);
+
+        List<List<Object>> runRows = new ArrayList<>();
+        StringBuilder table = new StringBuilder("%n%-9s %10s %14s %16s %10s %10s%n".formatted(
+                "model", "cyclists", "bytes/cyclist", "extra heap (MB)", "ramp (ms)", "OS threads"));
+        List<List<Object>> summaryRows = new ArrayList<>();
+        for (Map.Entry<String, Model> model : models.entrySet()) {
+            // Warm up at the largest size: enough calls for the JIT to compile the cyclist code.
+            // Interpreted code keeps bigger frames on a stack, so a cold first run would make the
+            // virtual threads look more expensive than they are.
+            Result warmUp = model.getValue().run(SIZES.getLast());
+            log(warmUp, "warm-up");
+            runRows.add(runRow(warmUp, 0, true));
+
+            for (int size : SIZES) {
+                List<Result> measured = new ArrayList<>(RUNS);
+                for (int run = 1; run <= RUNS; run++) {
+                    Result result = model.getValue().run(size);
+                    log(result, "run " + run + "/" + RUNS);
+                    runRows.add(runRow(result, run, false));
+                    measured.add(result);
+                }
+
+                // The median per column, like the throughput benchmark.
+                double perCyclist = median(measured, Result::bytesPerCyclist);
+                double extraMb = perCyclist * size / 1048576.0;
+                double ramp = median(measured, r -> r.rampNanos() / 1e6);
+                double wall = median(measured, r -> r.wallNanos() / 1e6);
+                double threads = median(measured, r -> (double) r.platformThreads());
+                table.append(String.format(Numbers.FORMAT, "%-9s %,10d %,14.0f %,16.1f %,10.0f %10.0f%n",
+                        model.getKey(), size, perCyclist, extraMb, ramp, threads));
+                summaryRows.add(List.of(model.getKey(), size, RUNS, perCyclist, extraMb, ramp, wall, threads));
+            }
+        }
+        System.out.print(table);
+
+        Path runsFile = BenchmarkMain.RESULTS.resolve("scaling-runs.csv");
+        Path summaryFile = BenchmarkMain.RESULTS.resolve("scaling-summary.csv");
+        Csv.write(runsFile,
+                List.of("model", "cyclists", "run", "warmup", "baseline_mb", "riding_mb", "bytes_per_cyclist",
+                        "ramp_ms", "wall_ms", "platform_threads", "finished_early", "completed"),
+                runRows);
+        Csv.write(summaryFile,
+                List.of("model", "cyclists", "runs", "median_bytes_per_cyclist", "median_extra_heap_mb",
+                        "median_ramp_ms", "median_wall_ms", "median_platform_threads"),
+                summaryRows);
+        System.out.printf("%nWrote %s%n  and %s%n", runsFile, summaryFile);
+    }
+
+    /** One line of scaling-runs.csv: heap in MB, times in ms. */
+    private static List<Object> runRow(Result r, int run, boolean warmUp) {
+        return List.of(r.model(), r.cyclists(), run, warmUp, r.baselineBytes() / 1048576.0,
+                r.ridingBytes() / 1048576.0, r.bytesPerCyclist(), r.rampNanos() / 1e6, r.wallNanos() / 1e6,
+                r.platformThreads(), r.finishedEarly(), r.completed());
+    }
+
+    /** The median of one value over the runs (RUNS is odd, so the middle one). */
+    private static double median(List<Result> runs, ToDoubleFunction<Result> value) {
+        return BenchmarkMain.median(runs.stream().map(value::applyAsDouble).sorted().toList());
     }
 
     // ---- Pekko ----
@@ -325,9 +401,9 @@ final class Scaling {
     }
 
     /** One log line per run; fails the run if not every trip completed. */
-    private static void log(Result r) {
+    private static void log(Result r, String label) {
         log.info(String.format(Numbers.FORMAT,
-                "%s, %,d cyclists: heap +%,.1f MB = %,.0f bytes/cyclist, ramp %,.0f ms, wall %,.0f ms, %d OS threads%s",
+                "%s, %,d cyclists, " + label + ": heap +%,.1f MB = %,.0f bytes/cyclist, ramp %,.0f ms, wall %,.0f ms, %d OS threads%s",
                 r.model(), r.cyclists(), (r.ridingBytes() - r.baselineBytes()) / 1048576.0, r.bytesPerCyclist(),
                 r.rampNanos() / 1e6, r.wallNanos() / 1e6, r.platformThreads(),
                 r.finishedEarly() > 0 ? ", WARNING: " + r.finishedEarly() + " finished before the measurement" : ""));
