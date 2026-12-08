@@ -117,6 +117,7 @@ final class Scaling {
         try {
             Map<String, ActorRef<StationActor.Command>> stations = ready.join();
             long baseline = usedHeapAfterGc();
+            logBaseline("Pekko", cyclists, baseline);
 
             long start = System.nanoTime();
             system.tell(Start.START);
@@ -128,7 +129,9 @@ final class Scaling {
             int early = finished.get();
             int threads = ManagementFactory.getThreadMXBean().getThreadCount();
             long riding = usedHeapAfterGc();
+            logRiding("Pekko", ramp, riding);
 
+            waitForTrips("Pekko", finished, cyclists);
             allDone.join();
             long wall = System.nanoTime() - start;
             return new Result("Pekko", cyclists, baseline, riding, ramp, wall, threads, early, completed.get());
@@ -206,6 +209,7 @@ final class Scaling {
         AtomicInteger finished = new AtomicInteger();
         AtomicInteger completed = new AtomicInteger();
         long baseline = usedHeapAfterGc();
+        logBaseline("vthreads", cyclists, baseline);
 
         long start = System.nanoTime();
         long ramp;
@@ -236,6 +240,9 @@ final class Scaling {
             early = finished.get();
             threads = ManagementFactory.getThreadMXBean().getThreadCount();
             riding = usedHeapAfterGc();
+            logRiding("vthreads", ramp, riding);
+
+            waitForTrips("vthreads", finished, cyclists);
         }
         long wall = System.nanoTime() - start;
         return new Result("vthreads", cyclists, baseline, riding, ramp, wall, threads, early, completed.get());
@@ -286,6 +293,35 @@ final class Scaling {
             System.gc();
         }
         return ManagementFactory.getMemoryMXBean().getHeapMemoryUsage().getUsed();
+    }
+
+    // ---- Progress ----
+
+    /** Step 1 done: stations ready, no cyclists yet. */
+    private static void logBaseline(String model, int cyclists, long baseline) {
+        log.info(String.format(Numbers.FORMAT, "%s, %,d cyclists: baseline heap %,.1f MB, starting the cyclists",
+                model, cyclists, baseline / 1048576.0));
+    }
+
+    /** Steps 2 and 3 done: everyone is riding and the heap is measured. */
+    private static void logRiding(String model, long rampNanos, long riding) {
+        log.info(String.format(Numbers.FORMAT, "%s: all riding after %,.0f ms, heap %,.1f MB, waiting for the trips",
+                model, rampNanos / 1e6, riding / 1048576.0));
+    }
+
+    /**
+     * Step 4: waits until every trip is done, with a progress line every 5 seconds. The rides
+     * take 15 seconds or more, so otherwise nothing would happen on the screen for a while.
+     */
+    private static void waitForTrips(String model, AtomicInteger finished, int cyclists) throws InterruptedException {
+        long nextLog = System.nanoTime() + 5_000_000_000L;
+        while (finished.get() < cyclists) {
+            Thread.sleep(100);
+            if (System.nanoTime() >= nextLog) {
+                log.info(String.format(Numbers.FORMAT, "%s: %,d of %,d trips done", model, finished.get(), cyclists));
+                nextLog += 5_000_000_000L;
+            }
+        }
     }
 
     /** One log line per run; fails the run if not every trip completed. */
