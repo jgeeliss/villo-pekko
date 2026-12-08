@@ -10,7 +10,7 @@ Apache Pekko actors vs. Java virtual threads.
 | `domain`    | Shared rules, no concurrency, no frameworks: `Station`, `GeoPoint`, `CityMap` (distances, ride time, re-routing), `Trip`, `TripOutcome`, `TimeScale`; workload: `CityGenerator`, `Scenario`, `TripSchedule`; results: `StationSnapshot`, `SimulationStats`, `SimulationResult`; `SimulationConfig` (all parameters of one run); `Numbers` (how numbers are printed: 1.000.000) |
 | `sim-pekko` | The simulation with Pekko Typed actors: `SimulationActor` (clock + statistics), `StationActor` (owns one station), `CyclistActor` (one trip), `SnapshotCollector` (counts empty/full stations each tick); `PekkoSimulation` (runs one simulation and returns the result) and `Main` |
 | `sim-vthreads` | The same simulation with Java virtual threads (in progress): `LockedStation` (a station behind a lock), `Cyclist` (one trip on its own virtual thread); `VirtualThreadSimulation` (runs one simulation and returns the result) and `Main` |
-| `benchmarks` | Measurements of both simulations (in progress): `BenchmarkMain` (picks the benchmark; throughput: rent and return operations per second, Pekko vs. virtual threads), `ThroughputRun` (one throughput run of one model), `ThroughputWorker` (the Pekko worker actor), `Latencies` (p50 and p99 per operation), `SimulationBenchmark` (both simulations, timed, to `results/simulation-*.csv`), `ContentionSweep` (H2: more and more returns to 3 or 1 hot spots), `Scaling` (H3: heap per riding cyclist), `Csv` (writes the CSV files) |
+| `benchmarks` | Measurements of both simulations (in progress): `BenchmarkMain` (picks the benchmark; throughput: rent and return operations per second, Pekko vs. virtual threads), `ThroughputRun` (one throughput run of one model), `ThroughputWorker` (the Pekko worker actor), `Latencies` (p50 and p99 per operation), `SimulationBenchmark` (both simulations, timed, to `results/simulation-*.csv`), `ContentionSweep` (H2: more and more returns to 3 or 1 hot spots), `Scaling` (H3: heap per riding cyclist), `TransferDemo` (H4: trucks moving bikes between two stations), `Csv` (writes the CSV files) |
 
 ## Scenarios
 
@@ -76,6 +76,7 @@ mvn -q -pl benchmarks exec:java "-Dexec.args=throughput" # the same: the argumen
 mvn -q -pl benchmarks exec:java "-Dexec.args=simulation" # both simulations, timed, CSV files in results/
 mvn -q -pl benchmarks exec:java "-Dexec.args=sweep"      # contention sweep (H2): 0-100% of returns to 3 or 1 hot spots
 mvn -q -pl benchmarks exec:java "-Dexec.args=scaling"    # scaling (H3): memory per riding cyclist
+mvn -q -pl benchmarks exec:java "-Dexec.args=transfers"  # truck transfers (H4): deadlock with two locks
 ```
 
 While it runs, each version logs a progress line every 10 simulated minutes (about once a second),

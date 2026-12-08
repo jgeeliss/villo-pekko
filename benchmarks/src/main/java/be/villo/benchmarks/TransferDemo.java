@@ -1,0 +1,210 @@
+package be.villo.benchmarks;
+
+import be.villo.domain.Numbers;
+import be.villo.domain.Station;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.ReentrantLock;
+
+/**
+ * Truck transfers (H4): rebalancing trucks move up to LOAD bikes from one station to another.
+ * Unlike renting and returning, that is an operation on two stations at once.
+ *
+ *   mvn -pl benchmarks exec:java "-Dexec.args=transfers"
+ *
+ * With virtual threads, a truck has to hold the locks of both stations while it moves the bikes,
+ * so that no bike is ever in between (in no station). The naive way: lock the origin, then the
+ * destination. But two trucks going opposite ways (A to B and B to A) can each get their first
+ * lock, and then wait forever for the other one's -> deadlock. A watchdog notices that no
+ * transfer completes any more and stops the run.
+ *
+ * Small on purpose: 10 stations and 50 trucks, so trucks often meet at the same stations.
+ */
+final class TransferDemo {
+
+    private static final Logger log = LoggerFactory.getLogger(TransferDemo.class);
+
+    private static final int STATIONS = 10;
+    private static final int CAPACITY = 20;
+    private static final int START_BIKES = 10;
+    /** Bikes a truck moves per transfer, at most. */
+    private static final int LOAD = 5;
+    private static final int TRUCKS = 50;
+    private static final int TRANSFERS_PER_TRUCK = 200;
+    /** No transfer completed in this time: the trucks are deadlocked. */
+    private static final Duration STALL = Duration.ofSeconds(1);
+    private static final long SEED = 42;
+
+    /** One transfer of a truck's plan: move bikes from station from to station to. */
+    private record Transfer(String from, String to) {}
+
+    /**
+     * A station with its own lock, like LockedStation, but here the truck takes the lock itself:
+     * it needs two at once. A ReentrantLock instead of synchronized, because a thread waiting
+     * for synchronized cannot be interrupted, so the watchdog could never stop a deadlocked truck.
+     * lockInterruptibly() can be interrupted.
+     */
+    private record GuardedStation(Station station, ReentrantLock lock) {
+        GuardedStation(Station station) {
+            this(station, new ReentrantLock());
+        }
+    }
+
+    /**
+     * What one run did.
+     *   completed: transfers finished (one that found nothing to move counts too);
+     *   bikesMoved: bikes docked at a destination;
+     *   deadlocked: the watchdog saw no progress and stopped the run;
+     *   stuckTrucks: trucks that never finished their plan;
+     *   bikesBefore, bikesAfter: all bikes in all stations, at the start and the end (equal if
+     *   no bike got lost).
+     */
+    private record Result(String variant, int completed, int bikesMoved, boolean deadlocked, int stuckTrucks,
+                          int bikesBefore, int bikesAfter, long wallNanos) {}
+
+    /** Only static methods: no instances. */
+    private TransferDemo() {
+    }
+
+    static void run() throws InterruptedException {
+        System.out.printf(Numbers.FORMAT, "Transfers: %d stations of %d docks, %d trucks x %d transfers of up to %d bikes%n",
+                STATIONS, CAPACITY, TRUCKS, TRANSFERS_PER_TRUCK, LOAD);
+        log(naive());
+    }
+
+    // ---- Virtual threads ----
+
+    /**
+     * Every truck on its own virtual thread, locking the origin and then the destination. The
+     * calling thread is the watchdog: every STALL it checks whether any transfer completed. If
+     * not, it interrupts the trucks (shutdownNow), which makes their lockInterruptibly() throw.
+     */
+    private static Result naive() throws InterruptedException {
+        List<Station> stationList = stations();
+        Map<String, GuardedStation> stations = new HashMap<>();
+        stationList.forEach(s -> stations.put(s.id(), new GuardedStation(s)));
+        int bikesBefore = bikesIn(stationList);
+
+        // Written by the trucks, read by the watchdog.
+        AtomicInteger completed = new AtomicInteger();
+        AtomicInteger bikesMoved = new AtomicInteger();
+        CountDownLatch trucksDone = new CountDownLatch(TRUCKS);
+        boolean deadlocked = false;
+
+        long start = System.nanoTime();
+        try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            for (List<Transfer> plan : plans(stationList)) {
+                executor.submit(() -> {
+                    try {
+                        for (Transfer t : plan) {
+                            lockBoth(stations.get(t.from()), stations.get(t.to()), bikesMoved);
+                            completed.incrementAndGet();
+                        }
+                        trucksDone.countDown();
+                    } catch (InterruptedException e) {
+                        // Stopped by the watchdog: this truck was stuck.
+                    }
+                });
+            }
+
+            // The watchdog. await returns true when every truck is done.
+            int lastCompleted = -1;
+            while (!trucksDone.await(STALL.toMillis(), TimeUnit.MILLISECONDS)) {
+                int now = completed.get();
+                if (now == lastCompleted) {
+                    deadlocked = true;
+                    executor.shutdownNow(); // interrupts the stuck trucks; their finally blocks unlock
+                    break;
+                }
+                lastCompleted = now;
+            }
+        }
+        long wall = System.nanoTime() - start;
+        return new Result("vthreads-naive", completed.get(), bikesMoved.get(), deadlocked,
+                (int) trucksDone.getCount(), bikesBefore, bikesIn(stationList), wall);
+    }
+
+    /** Locks from, then to, and moves the bikes while holding both. */
+    private static void lockBoth(GuardedStation from, GuardedStation to, AtomicInteger bikesMoved)
+            throws InterruptedException {
+        from.lock().lockInterruptibly();
+        try {
+            // The drive to the second station: another truck may lock it meanwhile.
+            Thread.yield();
+            to.lock().lockInterruptibly();
+            try {
+                move(from.station(), to.station(), bikesMoved);
+            } finally {
+                to.lock().unlock();
+            }
+        } finally {
+            from.lock().unlock();
+        }
+    }
+
+    /**
+     * Both stations are locked: take only what the destination can dock, so no bike is ever
+     * left on the truck.
+     */
+    private static void move(Station from, Station to, AtomicInteger bikesMoved) {
+        int bikes = Math.min(LOAD, Math.min(from.bikes(), to.capacity() - to.bikes()));
+        from.takeUpTo(bikes);
+        to.dockUpTo(bikes);
+        bikesMoved.addAndGet(bikes);
+    }
+
+    // ---- Shared ----
+
+    /** STATIONS stations of CAPACITY docks, START_BIKES bikes each. No location needed. */
+    private static List<Station> stations() {
+        List<Station> stations = new ArrayList<>(STATIONS);
+        for (int i = 1; i <= STATIONS; i++) {
+            stations.add(new Station("T%02d".formatted(i), "Truck stop " + i, 0, 0, CAPACITY, START_BIKES));
+        }
+        return stations;
+    }
+
+    /**
+     * One plan per truck: TRANSFERS_PER_TRUCK transfers between two different random stations.
+     * From a seed, so every variant gets the same plans.
+     */
+    private static List<List<Transfer>> plans(List<Station> stations) {
+        List<String> ids = stations.stream().map(Station::id).sorted().toList();
+        Random random = new Random(SEED);
+        List<List<Transfer>> plans = new ArrayList<>(TRUCKS);
+        for (int t = 0; t < TRUCKS; t++) {
+            List<Transfer> plan = new ArrayList<>(TRANSFERS_PER_TRUCK);
+            for (int i = 0; i < TRANSFERS_PER_TRUCK; i++) {
+                int from = random.nextInt(ids.size());
+                // Any other station: skip from by adding 1 to ids.size() - 1, around the circle.
+                int to = (from + 1 + random.nextInt(ids.size() - 1)) % ids.size();
+                plan.add(new Transfer(ids.get(from), ids.get(to)));
+            }
+            plans.add(plan);
+        }
+        return plans;
+    }
+
+    private static int bikesIn(List<Station> stations) {
+        return stations.stream().mapToInt(Station::bikes).sum();
+    }
+
+    private static void log(Result r) {
+        log.info(String.format(Numbers.FORMAT, "%s: %,d of %,d transfers, %,d bikes moved in %,.0f ms, %s, bikes %,d -> %,d",
+                r.variant(), r.completed(), TRUCKS * TRANSFERS_PER_TRUCK, r.bikesMoved(), r.wallNanos() / 1e6,
+                r.deadlocked() ? "DEADLOCK: " + r.stuckTrucks() + " trucks stuck" : "no deadlock",
+                r.bikesBefore(), r.bikesAfter()));
+    }
+}
