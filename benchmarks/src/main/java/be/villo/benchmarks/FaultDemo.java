@@ -51,7 +51,10 @@ import java.util.function.BooleanSupplier;
  * actors too and notice nothing of the crash itself, so they ask with a timeout: without one, a
  * cyclist would wait forever for an answer that never comes. After a timeout they retry, like
  * vthreads-retry, but a stopped station never answers again: every rent there is given up, and
- * every bike for S01 stays with its cyclist.
+ * every bike for S01 goes to the fallback station instead.
+ *
+ * Fallback, in every variant: when a return still fails after the retries, the cyclist rides on
+ * to the next station by id and tries there. Only if that fails too, the bike stays with it.
  *
  * The stations are big (CAPACITY docks, half full), so they are never empty or full: the only
  * thing that can go wrong is the injected crash.
@@ -61,7 +64,8 @@ final class FaultDemo {
     private static final Logger log = LoggerFactory.getLogger(FaultDemo.class);
 
     private static final int STATIONS = 10;
-    private static final int CAPACITY = 10_000;
+    /** Big enough for S02, the fallback of S01, to take all the bikes meant for a stopped S01 too. */
+    private static final int CAPACITY = 100_000;
     private static final int CYCLISTS = 1_000;
     private static final int TRIPS_PER_CYCLIST = 100;
     /** The faulty station crashes on every this-many-th operation. */
@@ -127,17 +131,18 @@ final class FaultDemo {
 
     /**
      * What one run did.
-     *   completed: trips whose bike was docked at the destination;
+     *   completed: trips whose bike was docked, at the destination or the fallback;
+     *   returnedElsewhere: of those, docked at the fallback station;
      *   caught: failures caught by a cyclist (each one followed by a retry, unless it was the last);
-     *   givenUp: trips given up after MAX_RETRIES retries (if at the return, the bike stays with
-     *   the cyclist);
+     *   givenUp: trips given up after MAX_RETRIES retries, at the origin, or at the destination
+     *   and the fallback (then the bike stays with the cyclist);
      *   deadCyclists: cyclists whose thread ended with an exception;
      *   timeouts: Pekko only, requests that got no answer in ASK_TIMEOUT;
      *   stationStopped: Pekko only, the faulty station actor was stopped;
      *   bikesMissing: bikes in no station at the end.
      */
-    private record Result(String variant, int crashes, int completed, int caught, int givenUp, int deadCyclists,
-                          int timeouts, boolean stationStopped, int bikesMissing, long wallNanos) {}
+    private record Result(String variant, int crashes, int completed, int returnedElsewhere, int caught, int givenUp,
+                          int deadCyclists, int timeouts, boolean stationStopped, int bikesMissing, long wallNanos) {}
 
     /** Only static methods: no instances. */
     private FaultDemo() {
@@ -165,6 +170,7 @@ final class FaultDemo {
         int bikesBefore = bikesIn(stationList);
 
         AtomicInteger completed = new AtomicInteger();
+        AtomicInteger returnedElsewhere = new AtomicInteger();
         AtomicInteger caught = new AtomicInteger();
         AtomicInteger givenUp = new AtomicInteger();
         AtomicInteger deadCyclists = new AtomicInteger();
@@ -177,11 +183,16 @@ final class FaultDemo {
                         for (Trip trip : plan) {
                             FaultyLockedStation origin = stations.get(trip.originId());
                             FaultyLockedStation destination = stations.get(trip.destinationId());
-                            // && stops at the first false: no bike, no return.
-                            if (call(origin::tryRent, retry, caught) && call(destination::tryReturn, retry, caught)) {
+                            FaultyLockedStation other = stations.get(fallback(trip.destinationId()));
+                            if (!call(origin::tryRent, retry, caught)) {
+                                givenUp.incrementAndGet(); // no bike, so nothing to return
+                            } else if (call(destination::tryReturn, retry, caught)) {
                                 completed.incrementAndGet();
+                            } else if (call(other::tryReturn, retry, caught)) {
+                                completed.incrementAndGet();
+                                returnedElsewhere.incrementAndGet();
                             } else {
-                                givenUp.incrementAndGet();
+                                givenUp.incrementAndGet(); // the bike stays with the cyclist
                             }
                         }
                     } catch (StationFailure e) {
@@ -194,7 +205,8 @@ final class FaultDemo {
         }
         long wall = System.nanoTime() - start;
         return new Result(retry ? "vthreads-retry" : "vthreads-uncaught", faults.crashes.get(), completed.get(),
-                caught.get(), givenUp.get(), deadCyclists.get(), 0, false, bikesBefore - bikesIn(stationList), wall);
+                returnedElsewhere.get(), caught.get(), givenUp.get(), deadCyclists.get(), 0, false,
+                bikesBefore - bikesIn(stationList), wall);
     }
 
     /**
@@ -245,14 +257,15 @@ final class FaultDemo {
             for (int c = 0; c < plans.size(); c++) {
                 context.spawn(Cyclist.create(plans.get(c), stations, context.getSelf()), "cyclist-" + c);
             }
-            return collecting(CYCLISTS, new Cyclist.Done(0, 0, 0), false, start, totals);
+            return collecting(CYCLISTS, new Cyclist.Done(0, 0, 0, 0), false, start, totals);
         }), "faults");
         Totals result = totals.join();
         system.getWhenTerminated().toCompletableFuture().join();
 
         Cyclist.Done sum = result.sum();
-        return new Result("pekko-stop", faults.crashes.get(), sum.completed(), 0, sum.givenUp(), 0, sum.timeouts(),
-                result.stationStopped(), bikesBefore - bikesIn(stationList), result.wallNanos());
+        return new Result("pekko-stop", faults.crashes.get(), sum.completed(), sum.returnedElsewhere(), 0,
+                sum.givenUp(), 0, sum.timeouts(), result.stationStopped(), bikesBefore - bikesIn(stationList),
+                result.wallNanos());
     }
 
     /** What the guardian hands back: the sum of all Done reports, whether S01 stopped, and the time. */
@@ -318,9 +331,10 @@ final class FaultDemo {
         record NoAnswer() implements Event {}
 
         /** The cyclist's report when its plan is done. */
-        record Done(int completed, int givenUp, int timeouts) {
+        record Done(int completed, int returnedElsewhere, int givenUp, int timeouts) {
             Done plus(Done other) {
-                return new Done(completed + other.completed, givenUp + other.givenUp, timeouts + other.timeouts);
+                return new Done(completed + other.completed, returnedElsewhere + other.returnedElsewhere,
+                        givenUp + other.givenUp, timeouts + other.timeouts);
             }
         }
 
@@ -328,12 +342,18 @@ final class FaultDemo {
         private final Map<String, ActorRef<StationActor.Command>> stations;
         private final ActorRef<Done> done;
 
-        /** The trip in progress, whether the cyclist is renting or returning, and the tries so far. */
+        /**
+         * The trip in progress, whether the cyclist is renting or returning, the station it is
+         * talking to, whether that is the fallback, and the retries so far.
+         */
         private int index;
         private boolean renting = true;
+        private String target;
+        private boolean atFallback;
         private int retries;
 
         private int completed;
+        private int returnedElsewhere;
         private int givenUp;
         private int timeouts;
 
@@ -348,6 +368,7 @@ final class FaultDemo {
             this.plan = plan;
             this.stations = stations;
             this.done = done;
+            this.target = plan.getFirst().originId();
             send();
         }
 
@@ -365,13 +386,12 @@ final class FaultDemo {
          * turns the outcome into an Event for this cyclist's mailbox.
          */
         private void send() {
-            Trip trip = plan.get(index);
             if (renting) {
-                getContext().ask(StationActor.RentResult.class, stations.get(trip.originId()), ASK_TIMEOUT,
+                getContext().ask(StationActor.RentResult.class, stations.get(target), ASK_TIMEOUT,
                         StationActor.RentBike::new,
                         (reply, failure) -> failure != null ? new NoAnswer() : new Answered(reply instanceof StationActor.Rented));
             } else {
-                getContext().ask(StationActor.ReturnResult.class, stations.get(trip.destinationId()), ASK_TIMEOUT,
+                getContext().ask(StationActor.ReturnResult.class, stations.get(target), ASK_TIMEOUT,
                         StationActor.ReturnBike::new,
                         (reply, failure) -> failure != null ? new NoAnswer() : new Answered(reply instanceof StationActor.Docked));
             }
@@ -383,19 +403,34 @@ final class FaultDemo {
             }
             if (renting) {
                 renting = false; // got the bike: now return it
+                target = plan.get(index).destinationId();
                 retries = 0;
                 send();
                 return this;
             }
             completed++;
+            if (atFallback) {
+                returnedElsewhere++;
+            }
             return nextTrip();
         }
 
-        /** No answer in time: try again, or give up this trip (if returning, the bike stays with the cyclist). */
+        /**
+         * No answer in time: try again. After MAX_RETRIES retries: give up the rent, or ride on
+         * to the fallback with the bike; if the fallback does not answer either, the bike stays
+         * with the cyclist.
+         */
         private Behavior<Event> onNoAnswer(NoAnswer msg) {
             timeouts++;
             if (retries < MAX_RETRIES) {
                 retries++;
+                send();
+                return this;
+            }
+            if (!renting && !atFallback) {
+                atFallback = true;
+                target = fallback(target);
+                retries = 0;
                 send();
                 return this;
             }
@@ -407,11 +442,13 @@ final class FaultDemo {
         private Behavior<Event> nextTrip() {
             index++;
             renting = true;
+            atFallback = false;
             retries = 0;
             if (index == plan.size()) {
-                done.tell(new Done(completed, givenUp, timeouts));
+                done.tell(new Done(completed, returnedElsewhere, givenUp, timeouts));
                 return Behaviors.stopped();
             }
+            target = plan.get(index).originId();
             send();
             return this;
         }
@@ -449,14 +486,25 @@ final class FaultDemo {
         return plans;
     }
 
+    /**
+     * Where a cyclist takes its bike when the destination does not answer: the next station by
+     * id, S01 to S02, ..., S10 back to S01.
+     */
+    private static String fallback(String stationId) {
+        return "S%02d".formatted(Integer.parseInt(stationId.substring(1)) % STATIONS + 1);
+    }
+
     private static int bikesIn(List<Station> stations) {
         return stations.stream().mapToInt(Station::bikes).sum();
     }
 
-    /** One line per variant; caught, given up, timeouts and stopped only where they apply. */
+    /** One line per variant; elsewhere, caught, given up, timeouts and stopped only where they apply. */
     private static void log(Result r) {
         StringBuilder line = new StringBuilder(String.format(Numbers.FORMAT, "%s: %,d of %,d trips done in %,.0f ms, %,d crashes",
                 r.variant(), r.completed(), CYCLISTS * TRIPS_PER_CYCLIST, r.wallNanos() / 1e6, r.crashes()));
+        if (r.returnedElsewhere() > 0) {
+            line.append(String.format(Numbers.FORMAT, ", %,d returned elsewhere", r.returnedElsewhere()));
+        }
         if (r.caught() > 0) {
             line.append(String.format(Numbers.FORMAT, ", %,d caught", r.caught()));
         }
