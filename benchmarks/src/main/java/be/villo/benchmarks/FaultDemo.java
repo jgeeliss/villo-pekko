@@ -14,6 +14,7 @@ import java.util.Random;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 
 /**
  * Fault injection (H5): one station crashes on every CRASH_EVERY-th rent or return, like a
@@ -25,6 +26,11 @@ import java.util.concurrent.atomic.AtomicInteger;
  * Virtual threads, without any exception handling: the exception flies out of tryRent or
  * tryReturn, through the cyclist's code, and ends its virtual thread. That cyclist does none of
  * its remaining trips. If it crashed while returning, its bike is gone with it: in no station.
+ *
+ * Virtual threads with a try/catch around every station call: the cyclist catches the failure
+ * and simply tries again, up to MAX_RETRIES times. The station has nothing that can "die": the
+ * crash only ended one method call, and the lock was released. So the retry almost always works.
+ * The catch is that every caller has to remember to write it.
  *
  * The stations are big (CAPACITY docks, half full), so they are never empty or full: the only
  * thing that can go wrong is the injected crash.
@@ -40,6 +46,8 @@ final class FaultDemo {
     /** The faulty station crashes on every this-many-th operation. */
     private static final int CRASH_EVERY = 100;
     private static final String FAULTY = "S01";
+    /** Tries after a caught failure; then the cyclist gives up that rent or return. */
+    private static final int MAX_RETRIES = 3;
     private static final long SEED = 42;
 
     /**
@@ -93,11 +101,14 @@ final class FaultDemo {
     /**
      * What one run did.
      *   completed: trips whose bike was docked at the destination;
+     *   caught: failures caught by a cyclist (each one followed by a retry, unless it was the last);
+     *   givenUp: trips given up after MAX_RETRIES retries (if at the return, the bike stays with
+     *   the cyclist);
      *   deadCyclists: cyclists whose thread ended with an exception;
      *   bikesMissing: bikes in no station at the end.
      */
-    private record Result(String variant, int crashes, int completed, int deadCyclists, int bikesMissing,
-                          long wallNanos) {}
+    private record Result(String variant, int crashes, int completed, int caught, int givenUp, int deadCyclists,
+                          int bikesMissing, long wallNanos) {}
 
     /** Only static methods: no instances. */
     private FaultDemo() {
@@ -106,13 +117,17 @@ final class FaultDemo {
     static void run() throws InterruptedException {
         System.out.printf(Numbers.FORMAT, "Faults: %d stations, %,d cyclists x %d trips, station %s crashes on every %d-th operation%n",
                 STATIONS, CYCLISTS, TRIPS_PER_CYCLIST, FAULTY, CRASH_EVERY);
-        log(virtualThreads());
+        log(virtualThreads(false));
+        log(virtualThreads(true));
     }
 
     // ---- Virtual threads ----
 
-    /** Every cyclist on its own virtual thread, doing its trips one by one. */
-    private static Result virtualThreads() throws InterruptedException {
+    /**
+     * Every cyclist on its own virtual thread, doing its trips one by one. With retry, every
+     * station call is wrapped in a try/catch; without, a crash ends the cyclist.
+     */
+    private static Result virtualThreads(boolean retry) throws InterruptedException {
         List<Station> stationList = stations();
         Faults faults = new Faults();
         Map<String, FaultyLockedStation> stations = new HashMap<>();
@@ -120,6 +135,8 @@ final class FaultDemo {
         int bikesBefore = bikesIn(stationList);
 
         AtomicInteger completed = new AtomicInteger();
+        AtomicInteger caught = new AtomicInteger();
+        AtomicInteger givenUp = new AtomicInteger();
         AtomicInteger deadCyclists = new AtomicInteger();
 
         long start = System.nanoTime();
@@ -128,8 +145,14 @@ final class FaultDemo {
                 executor.submit(() -> {
                     try {
                         for (Trip trip : plan) {
-                            ride(stations.get(trip.originId()), stations.get(trip.destinationId()));
-                            completed.incrementAndGet();
+                            FaultyLockedStation origin = stations.get(trip.originId());
+                            FaultyLockedStation destination = stations.get(trip.destinationId());
+                            // && stops at the first false: no bike, no return.
+                            if (call(origin::tryRent, retry, caught) && call(destination::tryReturn, retry, caught)) {
+                                completed.incrementAndGet();
+                            } else {
+                                givenUp.incrementAndGet();
+                            }
                         }
                     } catch (StationFailure e) {
                         // Nobody handled the crash: this cyclist's thread ends here. (Only
@@ -140,14 +163,31 @@ final class FaultDemo {
             }
         }
         long wall = System.nanoTime() - start;
-        return new Result("vthreads-uncaught", faults.crashes.get(), completed.get(), deadCyclists.get(),
-                bikesBefore - bikesIn(stationList), wall);
+        return new Result(retry ? "vthreads-retry" : "vthreads-uncaught", faults.crashes.get(), completed.get(),
+                caught.get(), givenUp.get(), deadCyclists.get(), bikesBefore - bikesIn(stationList), wall);
     }
 
-    /** One trip: rent at the origin, return at the destination. No riding time: only the stations matter here. */
-    private static void ride(FaultyLockedStation origin, FaultyLockedStation destination) {
-        if (!origin.tryRent() || !destination.tryReturn()) {
-            throw new IllegalStateException("a station was empty or full: CAPACITY is too small");
+    /**
+     * One station call (a rent or a return; no riding time: only the stations matter here).
+     * Returns true if it worked, false if the cyclist gave up after MAX_RETRIES retries.
+     * Without retry, a StationFailure is not caught and flies on to the caller.
+     */
+    private static boolean call(BooleanSupplier request, boolean retry, AtomicInteger caught) {
+        for (int attempt = 0; ; attempt++) {
+            try {
+                if (!request.getAsBoolean()) {
+                    throw new IllegalStateException("a station was empty or full: CAPACITY is too small");
+                }
+                return true;
+            } catch (StationFailure e) {
+                if (!retry) {
+                    throw e;
+                }
+                caught.incrementAndGet();
+                if (attempt == MAX_RETRIES) {
+                    return false;
+                }
+            }
         }
     }
 
@@ -187,9 +227,18 @@ final class FaultDemo {
         return stations.stream().mapToInt(Station::bikes).sum();
     }
 
+    /** One line per variant; caught and given up only where they apply. */
     private static void log(Result r) {
-        log.info(String.format(Numbers.FORMAT, "%s: %,d of %,d trips done in %,.0f ms, %,d crashes, %,d cyclists dead, %,d bikes missing",
-                r.variant(), r.completed(), CYCLISTS * TRIPS_PER_CYCLIST, r.wallNanos() / 1e6, r.crashes(),
+        StringBuilder line = new StringBuilder(String.format(Numbers.FORMAT, "%s: %,d of %,d trips done in %,.0f ms, %,d crashes",
+                r.variant(), r.completed(), CYCLISTS * TRIPS_PER_CYCLIST, r.wallNanos() / 1e6, r.crashes()));
+        if (r.caught() > 0) {
+            line.append(String.format(Numbers.FORMAT, ", %,d caught", r.caught()));
+        }
+        if (r.givenUp() > 0) {
+            line.append(String.format(Numbers.FORMAT, ", %,d given up", r.givenUp()));
+        }
+        line.append(String.format(Numbers.FORMAT, ", %,d cyclists dead, %,d bikes missing",
                 r.deadCyclists(), r.bikesMissing()));
+        log.info(line.toString());
     }
 }
