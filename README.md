@@ -9,8 +9,8 @@ Apache Pekko actors vs. Java virtual threads.
 |-------------|----------|
 | `domain`    | Shared rules, no concurrency, no frameworks: `Station`, `GeoPoint`, `CityMap` (distances, ride time, re-routing), `Trip`, `TripOutcome`, `TimeScale`; workload: `CityGenerator`, `Scenario`, `TripSchedule`; results: `StationSnapshot`, `SimulationStats`, `SimulationResult`; `SimulationConfig` (all parameters of one run); `Numbers` (how numbers are printed: 1.000.000) |
 | `sim-pekko` | The simulation with Pekko Typed actors: `SimulationActor` (clock + statistics), `StationActor` (owns one station), `CyclistActor` (one trip), `SnapshotCollector` (counts empty/full stations each tick); `PekkoSimulation` (runs one simulation and returns the result) and `Main` |
-| `sim-vthreads` | The same simulation with Java virtual threads (in progress): `LockedStation` (a station behind a lock), `Cyclist` (one trip on its own virtual thread); `VirtualThreadSimulation` (runs one simulation and returns the result) and `Main` |
-| `benchmarks` | Measurements of both simulations (in progress): `BenchmarkMain` (picks the benchmark; throughput: rent and return operations per second, Pekko vs. virtual threads), `ThroughputRun` (one throughput run of one model), `ThroughputWorker` (the Pekko worker actor), `Latencies` (p50 and p99 per operation), `SimulationBenchmark` (both simulations, timed, to `results/1-simulation-*.csv`), `ContentionSweep` (H2: more and more returns to 3 or 1 hot spots), `Scaling` (H3: heap per riding cyclist), `TransferDemo` (H4: trucks moving bikes between two stations, to `results/5-transfer-demo.csv`), `FaultDemo` (H5: a station that crashes now and then, to `results/6-fault-demo.csv`), `Charts` (SVG charts from the CSV files, to `results/charts/`), `Csv` (writes the CSV files) |
+| `sim-vthreads` | The same simulation with Java virtual threads: `LockedStation` (a station behind a lock), `Cyclist` (one trip on its own virtual thread); `VirtualThreadSimulation` (runs one simulation and returns the result) and `Main` |
+| `benchmarks` | Measurements of both simulations: `BenchmarkMain` (picks the benchmark; throughput: rent and return operations per second, Pekko vs. virtual threads), `ThroughputRun` (one throughput run of one model), `ThroughputWorker` (the Pekko worker actor), `Latencies` (p50 and p99 per operation), `SimulationBenchmark` (both simulations, timed, to `results/1-simulation-*.csv`), `ContentionSweep` (H2: more and more returns to 3 or 1 hot spots), `Scaling` (H3: heap per riding cyclist), `TransferDemo` (H4: trucks moving bikes between two stations, to `results/5-transfer-demo.csv`), `FaultDemo` (H5: a station that crashes now and then, to `results/6-fault-demo.csv`), `Charts` (SVG charts from the CSV files, to `results/charts/`), `Csv` (writes the CSV files) |
 | `microbenchmarks` | JMH: the cost of one operation in isolation. `RentBenchmark` (one rent + return on one shared station: no lock, `synchronized`, a Pekko client actor, a blocking Pekko `ask`; at 1, 4 and 16 threads), `StartBenchmark` (starting one virtual thread vs. one actor), `JmhMain` (runs them, to `results/7-jmh-summary.csv`) |
 
 ## Scenarios
@@ -77,6 +77,76 @@ The departure time window is the stretch of simulated time in which trips can st
 3-hour morning). The run itself ends a little later, when the last cyclist has docked.
 
 Both are generated up front from a seed, so the two simulations replay exactly the same trips.
+
+## Results
+
+From runs on one 16-core laptop, JDK 27; every number below is in the CSV files in `results/`,
+numbered per run. Your numbers will differ, the proportions should not.
+
+| # | Hypothesis | Result |
+|---|---|---|
+| H1 | Uniform load: comparable throughput | **Wrong.** Virtual threads do about 5 times more |
+| H2 | Under contention actors hold up as well or better | **Wrong.** Virtual threads stay 3 to 7 times faster |
+| H3 | Actors use less memory | **Wrong.** About the same, slightly in favour of virtual threads |
+| H4 | Actors: no deadlock, but not atomic | **Right** |
+| H5 | Recovery takes less code with supervision | **Half right.** Less code, but not a correct state |
+
+**H1 and H2: throughput.** 1.000 workers doing rent + return back to back, median of 5 runs:
+
+| Scenario | Pekko ops/s | p99 | Virtual threads ops/s | p99 |
+|---|---|---|---|---|
+| Uniform load | 6.116.610 | 959 µs | 31.611.807 | 0,4 µs |
+| Rush hour | 6.901.206 | 1.132 µs | 23.565.897 | 2,3 µs |
+
+The contention sweep: with 3 hot spots the gap shrinks from 6,3x (0% of returns there) to 3,3x
+(100%), so contention does hurt the virtual threads more. But with 1 hot spot it grows again to
+7,0x: half of all operations then go through one actor, and one actor runs on one thread at a
+time. JMH shows why (`results/7-jmh-summary.csv`): one rent + return under a lock costs about
+35 ns; as a message round trip between two actors about 5 µs, and it allocates about 580 bytes.
+A blocking `ask` from outside the actor system costs 25 to 90 µs.
+
+**H3: memory.** A million cyclists riding at once, extra heap per cyclist: Pekko 1.434 bytes,
+virtual threads 1.291 bytes. A parked virtual thread keeps only the frames it uses. Starting them
+differs more: a million actors in 2,7 s, a million virtual threads in 0,5 s; JMH: 3 µs and 4,2 KB
+per actor, 0,3 µs and 320 bytes per virtual thread.
+
+**H4: truck transfers.** 50 trucks, 10.000 transfers between 10 stations:
+
+| Variant | Completed | Bikes moved | Notes |
+|---|---|---|---|
+| `vthreads-naive` | 5 | 25 | deadlock: all 50 trucks stuck |
+| `vthreads-ordered` | 10.000 | 33.565 | lock order by station id; the auditor never off |
+| `vthreads-trylock` | 10.000 | 30.625 | 4.821 retries; the auditor never off |
+| `pekko-two-step` | 10.000 | 20.930 | no deadlock; 148 of 7.855 audits off, by up to 100 bikes; 117 loads brought back |
+
+**H5: a crashing station.** 100.000 trips, station S01 crashes on every 100th operation:
+
+| Variant | Trips completed | Done twice | Bikes missing | Time |
+|---|---|---|---|---|
+| `vthreads-uncaught` | 91.577 (183 cyclists dead) | 0 | 91 | 167 ms |
+| `vthreads-retry` | 100.000 | 202 | 4 | 96 ms |
+| `vthreads-durable` | 100.000 | 0 | 0 | 114 ms |
+| `pekko-stop` | 90.115 (S01 gone, 9.885 given up) | 0 | 0 | 507 ms |
+| `pekko-restart` | 100.000 | 0 | 200 | 455 ms |
+| `pekko-persistent` | 99.801 | can't tell | 54 | 1.764 ms |
+
+Supervision makes recovery one line, and the rest of the system never notices the crash. But a
+restarted actor starts from scratch: correct state after a crash needs event sourcing, and that
+works the same without actors (`vthreads-durable`, about 20 lines). The real difference is what
+the caller knows: an exception is a certain failure, a missing answer is a guess with a timeout,
+and a retry after that guess can do a request twice.
+
+**A side result: which lock.** JMH, on platform threads, found `ReentrantLock` 4 times faster than
+`synchronized` under contention. In `LockedStation`, with virtual threads, it was the other way
+around: 25 to 50% less throughput in the contention sweep, and a p99 of about 1,8 ms instead of
+2 µs. A microbenchmark says what it measured, nothing more. (Why: see `LockedStation`.)
+
+**Conclusion.** On one machine, virtual threads are faster, about as small, quicker to start and
+easier to read: a cyclist is one method from top to bottom instead of three message handlers.
+Actors make some things impossible (deadlocks, sharing state by accident) and make supervision
+and event sourcing easy to add, at the cost of a message per operation and timeouts on every
+request. Not tested here, and where actors should shine: a system spread over several machines
+(Pekko Cluster).
 
 ## Requirements
 
