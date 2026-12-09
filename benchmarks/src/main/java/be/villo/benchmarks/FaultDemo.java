@@ -23,6 +23,7 @@ import org.apache.pekko.actor.typed.javadsl.Receive;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -42,7 +43,7 @@ import java.util.function.BooleanSupplier;
  * With virtual threads the crash comes halfway, after the station changed: like a bug between
  * bikes-- and the answer. The Station object keeps that change, and stays in use.
  *
- *   mvn -pl benchmarks exec:java "-Dexec.args=faults"
+ *   mvn -pl benchmarks exec:java "-Dexec.args=faults"   (also writes results/fault-demo.csv)
  *
  * Virtual threads, without any exception handling: the exception flies out of tryRent or
  * tryReturn, through the cyclist's code, and ends its virtual thread. That cyclist does none of
@@ -325,12 +326,29 @@ final class FaultDemo {
     static void run() throws InterruptedException {
         System.out.printf(Numbers.FORMAT, "Faults: %d stations, %,d cyclists x %d trips, station %s crashes on every %d-th operation%n",
                 STATIONS, CYCLISTS, TRIPS_PER_CYCLIST, FAULTY_STATION, CRASH_EVERY);
+        List<Result> results = new ArrayList<>();
         for (Handling handling : Handling.values()) {
-            log(virtualThreads(handling));
+            results.add(virtualThreads(handling));
+            log(results.getLast());
         }
         for (Recovery recovery : Recovery.values()) {
-            log(pekko(recovery));
+            results.add(pekko(recovery));
+            log(results.getLast());
         }
+
+        Path file = BenchmarkMain.RESULTS.resolve("fault-demo.csv");
+        Csv.write(file,
+                List.of("variant", "trips", "crashes", "completed", "returned_elsewhere", "caught", "done_twice",
+                        "given_up", "dead_cyclists", "timeouts", "station_stopped", "bikes_missing", "wall_ms"),
+                results.stream().map(FaultDemo::csvRow).toList());
+        System.out.printf("%nWrote %s%n", file);
+    }
+
+    /** One line of fault-demo.csv: every field of the result, time in ms. bikes_missing < 0: extra bikes. */
+    private static List<Object> csvRow(Result r) {
+        return List.of(r.variant(), CYCLISTS * TRIPS_PER_CYCLIST, r.crashes(), r.completed(), r.returnedElsewhere(),
+                r.caught(), r.doubled(), r.givenUp(), r.deadCyclists(), r.timeouts(), r.stationStopped(),
+                r.bikesMissing(), r.wallNanos() / 1e6);
     }
 
     // ---- Virtual threads ----
