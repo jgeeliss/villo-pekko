@@ -5,7 +5,6 @@ import org.apache.pekko.persistence.typed.javadsl.CommandHandler;
 import org.apache.pekko.persistence.typed.javadsl.Effect;
 import org.apache.pekko.persistence.typed.javadsl.EventHandler;
 import org.apache.pekko.persistence.typed.javadsl.EventSourcedBehavior;
-import org.apache.pekko.persistence.typed.javadsl.RetentionCriteria;
 
 /**
  * A station that survives a crash: the same messages as StationActor, but its state is rebuilt
@@ -25,9 +24,10 @@ import org.apache.pekko.persistence.typed.javadsl.RetentionCriteria;
  * itself. A restart then loads the last snapshot and only replays the events after it, instead
  * of every event since the start. Without them, a busy station's replay grows with every rent.
  *
- * So the state is never stored, only the changes (and now and then a snapshot). Which journal stores them is configured by
- * whoever starts the actor system, and so is the snapshot store. The tests use the in-memory one: it survives a restarted
- * actor, not a restarted JVM. A real system would use a database journal; the code stays the same.
+ * So the state is never stored, only the changes (and now and then a snapshot). Which journal
+ * and snapshot store keep them is configured by whoever starts the actor system. The tests use
+ * in-memory ones: they survive a restarted actor, not a restarted JVM. A real system would use a
+ * database; the code stays the same.
  *
  * TakeBikes and DockBikes (the trucks) are not handled: nobody sends them to this actor.
  *
@@ -92,12 +92,13 @@ public final class PersistentStationActor
     }
 
     /**
-     * When to take a snapshot: every SNAPSHOT_EVERY events, keeping the last 2 (older ones are
-     * deleted; the events stay).
+     * Called after every stored event: true means "take a snapshot now". Old snapshots are kept.
+     * (Pekko's retentionCriteria could also delete them, but the confirmation of a deletion can
+     * arrive after a restart, and Pekko then warns about an unexpected message.)
      */
     @Override
-    public RetentionCriteria retentionCriteria() {
-        return RetentionCriteria.snapshotEvery(SNAPSHOT_EVERY, 2);
+    public boolean shouldSnapshot(State state, Event event, long sequenceNr) {
+        return sequenceNr % SNAPSHOT_EVERY == 0;
     }
 
     @Override

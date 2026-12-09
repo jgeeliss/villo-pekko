@@ -296,8 +296,10 @@ final class FaultDemo {
         CompletableFuture<Totals> totals = new CompletableFuture<>();
         CompletableFuture<Map<String, ActorRef<StationActor.Command>>> stationRefs = new CompletableFuture<>();
 
+        // Set by the starter when the cyclists start: the stopwatch does not count the start-up.
+        CompletableFuture<Long> startedAt = new CompletableFuture<>();
+
         ActorSystem<Cyclist.Done> system = ActorSystem.create(Behaviors.setup(context -> {
-            long start = System.nanoTime(); // not counting the start of the actor system
             Map<String, ActorRef<StationActor.Command>> stations = new HashMap<>();
             for (Station s : stationList) {
                 stations.put(s.id(), context.spawn(faulty(s, faults, recovery), "station-" + s.id()));
@@ -305,10 +307,8 @@ final class FaultDemo {
             stationRefs.complete(stations);
             // watch: when S01 stops, the guardian gets a Terminated signal.
             context.watch(stations.get(FAULTY_STATION));
-            for (int c = 0; c < plans.size(); c++) {
-                context.spawn(Cyclist.create(plans.get(c), stations, context.getSelf()), "cyclist-" + c);
-            }
-            return collecting(CYCLISTS, new Cyclist.Done(0, 0, 0, 0), false, start, totals);
+            context.spawn(starter(stations, plans, context.getSelf(), startedAt), "starter");
+            return collecting(CYCLISTS, new Cyclist.Done(0, 0, 0, 0), false, startedAt, totals);
         }), "faults", PERSISTENCE);
         Totals result = totals.join();
 
@@ -340,6 +340,38 @@ final class FaultDemo {
                 .sum();
     }
 
+    /**
+     * Starts the cyclists only when every station has answered a GetStatus, so every station is
+     * ready. A PersistentStationActor first has to load its snapshot and replay its journal; the
+     * cyclists' first requests would otherwise wait for that, time out, and be sent again. The
+     * cyclists are the starter's children: it stays alive (ignore) so they do too.
+     */
+    private static Behavior<StationActor.StationStatus> starter(Map<String, ActorRef<StationActor.Command>> stations,
+                                                                List<List<Trip>> plans, ActorRef<Cyclist.Done> guardian,
+                                                                CompletableFuture<Long> startedAt) {
+        return Behaviors.setup(context -> {
+            stations.values().forEach(s -> s.tell(new StationActor.GetStatus(context.getSelf())));
+            return waitingForStations(context, stations.size(), stations, plans, guardian, startedAt);
+        });
+    }
+
+    /** Counts down the answers; at the last one, starts every cyclist. */
+    private static Behavior<StationActor.StationStatus> waitingForStations(
+            ActorContext<StationActor.StationStatus> context, int answersLeft,
+            Map<String, ActorRef<StationActor.Command>> stations, List<List<Trip>> plans,
+            ActorRef<Cyclist.Done> guardian, CompletableFuture<Long> startedAt) {
+        return Behaviors.receiveMessage(status -> {
+            if (answersLeft > 1) {
+                return waitingForStations(context, answersLeft - 1, stations, plans, guardian, startedAt);
+            }
+            startedAt.complete(System.nanoTime());
+            for (int c = 0; c < plans.size(); c++) {
+                context.spawn(Cyclist.create(plans.get(c), stations, guardian), "cyclist-" + c);
+            }
+            return Behaviors.ignore();
+        });
+    }
+
     /** What the guardian hands back: the sum of all Done reports, whether S01 stopped, and the time. */
     private record Totals(Cyclist.Done sum, boolean stationStopped, long wallNanos) {}
 
@@ -348,17 +380,19 @@ final class FaultDemo {
      * notes when S01 has stopped. Every message returns a new behavior with the new values.
      */
     private static Behavior<Cyclist.Done> collecting(int cyclistsLeft, Cyclist.Done sum, boolean stationStopped,
-                                                    long start, CompletableFuture<Totals> totals) {
+                                                    CompletableFuture<Long> startedAt,
+                                                    CompletableFuture<Totals> totals) {
         return Behaviors.receive(Cyclist.Done.class)
                 .onMessage(Cyclist.Done.class, done -> {
                     Cyclist.Done newSum = sum.plus(done);
                     if (cyclistsLeft == 1) {
-                        totals.complete(new Totals(newSum, stationStopped, System.nanoTime() - start));
+                        // startedAt is surely set: no cyclist reports before the starter started it.
+                        totals.complete(new Totals(newSum, stationStopped, System.nanoTime() - startedAt.join()));
                         return Behaviors.same(); // pekko() still counts the bikes, then terminates
                     }
-                    return collecting(cyclistsLeft - 1, newSum, stationStopped, start, totals);
+                    return collecting(cyclistsLeft - 1, newSum, stationStopped, startedAt, totals);
                 })
-                .onSignal(Terminated.class, signal -> collecting(cyclistsLeft, sum, true, start, totals))
+                .onSignal(Terminated.class, signal -> collecting(cyclistsLeft, sum, true, startedAt, totals))
                 .build();
     }
 
@@ -384,7 +418,10 @@ final class FaultDemo {
         return Behaviors.supervise(withFault).onFailure(StationFailure.class, strategy.withLoggingEnabled(false));
     }
 
-    /** Throws before the StationActor sees the message, so it changes nothing. */
+    /**
+     * Throws before the StationActor sees a rent or return, so it changes nothing. GetStatus is
+     * let through: it is how the starter and the bike count check on a station, not a cyclist.
+     */
     private static final class FaultInterceptor extends BehaviorInterceptor<StationActor.Command, StationActor.Command> {
         private final String stationId;
         private final Faults faults;
@@ -399,7 +436,9 @@ final class FaultDemo {
         public Behavior<StationActor.Command> aroundReceive(TypedActorContext<StationActor.Command> context,
                                                             StationActor.Command msg,
                                                             ReceiveTarget<StationActor.Command> target) {
-            faults.maybeFail(stationId);
+            if (!(msg instanceof StationActor.GetStatus)) {
+                faults.maybeFail(stationId);
+            }
             return target.apply(context, msg); // on to the StationActor
         }
     }
