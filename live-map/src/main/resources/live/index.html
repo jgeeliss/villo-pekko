@@ -14,6 +14,7 @@
                  background: #1f2933; color: #f5f7fa; }
         header h1 { font-size: 16px; margin: 0; }
         #stats { font-variant-numeric: tabular-nums; }
+        #status { margin-left: auto; color: #9aa5b1; }
         #map { flex: 1; }
         .legend { background: white; padding: 6px 10px; border-radius: 4px; line-height: 1.6; }
         .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
@@ -23,9 +24,12 @@
 <header>
     <h1>Villo live map (Pekko)</h1>
     <span id="stats"></span>
+    <span id="status">connecting...</span>
 </header>
 <div id="map"></div>
 <script>
+    // Numbers as in Belgium: 1.000 and 0,5.
+    const nf = new Intl.NumberFormat('nl-BE');
     const map = L.map('map').setView([50.8467, 4.3525], 13);
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 18,
@@ -52,27 +56,61 @@
     };
     legend.addTo(map);
 
-    // One circle per station, bigger for more docks. The map then zooms to fit them all.
+    // One circle per station, bigger for more docks, made once; the WebSocket only changes their
+    // colour. The map zooms to fit them all.
+    const stations = {};
     fetch('/stations').then(r => r.json()).then(list => {
-        const markers = [];
         for (const s of list) {
             const marker = L.circleMarker([s.lat, s.lon], {
                 radius: 3 + s.capacity / 8, weight: 1, color: '#323f4b', fillOpacity: 0.9,
                 fillColor: colour(s.bikes, s.capacity)
             }).addTo(map);
-            // textContent, not innerHTML: a station name is data, not HTML.
-            const popup = document.createElement('div');
-            const name = document.createElement('b');
-            name.textContent = `${s.id} ${s.name}`;
-            popup.append(name, document.createElement('br'), `${s.bikes} of ${s.capacity} bikes`);
-            marker.bindPopup(popup);
-            markers.push(marker);
+            marker.bindPopup(() => popup(s.id));
+            stations[s.id] = {marker, name: s.name, capacity: s.capacity, bikes: s.bikes};
         }
-        map.fitBounds(L.featureGroup(markers).getBounds(), {padding: [20, 20]});
-        const empty = list.filter(s => s.bikes === 0).length;
-        const full = list.filter(s => s.bikes === s.capacity).length;
-        document.getElementById('stats').textContent = `${list.length} stations | empty ${empty}, full ${full}`;
+        map.fitBounds(L.featureGroup(Object.values(stations).map(s => s.marker)).getBounds(), {padding: [20, 20]});
+        connect();
     });
+
+    // Made when it opens, so it shows the count of that moment.
+    // textContent, not innerHTML: a station name is data, not HTML.
+    function popup(id) {
+        const s = stations[id];
+        const div = document.createElement('div');
+        const name = document.createElement('b');
+        name.textContent = `${id} ${s.name}`;
+        div.append(name, document.createElement('br'), `${s.bikes} of ${s.capacity} bikes`);
+        return div;
+    }
+
+    function show(state) {
+        for (const [id, bikes] of Object.entries(state.bikes)) {
+            const s = stations[id];
+            if (!s) continue;
+            s.bikes = bikes;
+            s.marker.setStyle({fillColor: colour(bikes, s.capacity)});
+        }
+        const all = Object.values(stations);
+        const empty = all.filter(s => s.bikes === 0).length;
+        const full = all.filter(s => s.bikes === s.capacity).length;
+        document.getElementById('stats').textContent =
+            `${state.scenario} ${state.time} | riding ${nf.format(state.riding)}`
+            + ` | completed ${nf.format(state.completed)} (${nf.format(state.rerouted)} rerouted)`
+            + ` | no bike ${nf.format(state.noBike)} | no dock ${nf.format(state.noDock)}`
+            + ` | empty ${empty}, full ${full}`;
+    }
+
+    // The WebSocket: one state, as JSON, 4 times a second. Reconnects when the server restarts.
+    function connect() {
+        const ws = new WebSocket(`ws://${location.host}/live`);
+        const status = document.getElementById('status');
+        ws.onopen = () => status.textContent = 'live';
+        ws.onmessage = event => show(JSON.parse(event.data));
+        ws.onclose = () => {
+            status.textContent = 'disconnected, retrying...';
+            setTimeout(connect, 2000);
+        };
+    }
 </script>
 </body>
 </html>

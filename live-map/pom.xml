@@ -13,29 +13,27 @@
     <artifactId>live-map</artifactId>
     <name>Villo live map - Pekko HTTP</name>
 
-    <!-- The stations of the simulation, shown on a map in the browser. -->
+    <!-- The Pekko simulation's actors, run without end and shown on a map in the browser. -->
     <dependencies>
         <dependency>
             <groupId>be.villo</groupId>
             <artifactId>domain</artifactId>
         </dependency>
+        <!-- StationActor and CyclistActor; also brings Pekko itself and Logback. -->
         <dependency>
-            <groupId>org.apache.pekko</groupId>
-            <artifactId>pekko-actor-typed_${scala.binary.version}</artifactId>
+            <groupId>be.villo</groupId>
+            <artifactId>sim-pekko</artifactId>
         </dependency>
-        <!-- The web server: routes and static files. -->
+        <!-- The web server: routes, static files and the WebSocket. -->
         <dependency>
             <groupId>org.apache.pekko</groupId>
             <artifactId>pekko-http_${scala.binary.version}</artifactId>
         </dependency>
-        <!-- Pekko HTTP is built on Pekko Streams, but leaves the version to us: the same as Pekko's. -->
+        <!-- Pekko HTTP is built on Pekko Streams, but leaves the version to us: the same as Pekko's.
+             The typed part brings ActorFlow.ask: a stream step that asks an actor. -->
         <dependency>
             <groupId>org.apache.pekko</groupId>
-            <artifactId>pekko-stream_${scala.binary.version}</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>ch.qos.logback</groupId>
-            <artifactId>logback-classic</artifactId>
+            <artifactId>pekko-stream-typed_${scala.binary.version}</artifactId>
         </dependency>
     </dependencies>
 

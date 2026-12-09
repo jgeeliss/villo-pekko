@@ -1,6 +1,6 @@
-<!-- The live map's own logging config. Not named logback.xml, like logback-benchmarks.xml: once
-     the module uses sim-pekko, its logback.xml is on the classpath too, and Logback complains when
-     it finds several. WARN for Pekko itself, so its start messages stay out of the way; INFO for
+<!-- The live map's own logging config. Not named logback.xml, like logback-benchmarks.xml:
+     sim-pekko has a logback.xml on the classpath already, and Logback complains when it finds
+     several. WARN for Pekko itself, so its start messages stay out of the way; INFO for
      our own lines. -->
 <configuration>
     <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">

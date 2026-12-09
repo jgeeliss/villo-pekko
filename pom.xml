@@ -77,7 +77,7 @@
             </dependency>
             <dependency>
                 <groupId>org.apache.pekko</groupId>
-                <artifactId>pekko-stream_${scala.binary.version}</artifactId>
+                <artifactId>pekko-stream-typed_${scala.binary.version}</artifactId>
                 <version>${pekko.version}</version>
             </dependency>
             <dependency>
