@@ -26,6 +26,10 @@
         </dependency>
         <dependency>
             <groupId>be.villo</groupId>
+            <artifactId>sim-pekko</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>be.villo</groupId>
             <artifactId>sim-vthreads</artifactId>
         </dependency>
         <dependency>
@@ -70,6 +74,11 @@
                                     <mainClass>be.villo.jmh.JmhMain</mainClass>
                                 </transformer>
                                 <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
+                                <!-- Every Pekko jar has its own reference.conf with its defaults: merge
+                                     them, or the merged jar keeps only one and Pekko misses settings. -->
+                                <transformer implementation="org.apache.maven.plugins.shade.resource.AppendingTransformer">
+                                    <resource>reference.conf</resource>
+                                </transformer>
                             </transformers>
                             <filters>
                                 <!-- Signatures of the original jars: wrong for the merged jar -->

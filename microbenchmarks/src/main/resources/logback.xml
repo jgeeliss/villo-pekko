@@ -1,0 +1,14 @@
+<!-- The microbenchmarks' logging config. sim-pekko and sim-vthreads have a logback.xml too; in the
+     merged jar the module's own one comes first, so this one wins.
+     WARN only: Pekko's start and stop messages (INFO) would land in the middle of JMH's output. -->
+<configuration>
+    <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>%d{HH:mm:ss.SSS} %-5level [%thread] %logger{20} - %msg%n</pattern>
+        </encoder>
+    </appender>
+
+    <root level="WARN">
+        <appender-ref ref="STDOUT"/>
+    </root>
+</configuration>
