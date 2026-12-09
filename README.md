@@ -96,9 +96,9 @@ mvn -q -pl sim-pekko exec:java                           # rush hour (the defaul
 mvn -q -pl sim-pekko exec:java "-Dexec.args=UNIFORM"
 mvn -q -pl sim-vthreads exec:java                        # the same, with virtual threads
 mvn -q -pl sim-vthreads exec:java "-Dexec.args=UNIFORM"
+mvn -q -pl benchmarks exec:java "-Dexec.args=simulation" # both simulations, timed, CSV files in results/
 mvn -q -pl benchmarks exec:java                          # throughput benchmark (H1, H2), CSV files in results/
 mvn -q -pl benchmarks exec:java "-Dexec.args=throughput" # the same: the argument picks the benchmark
-mvn -q -pl benchmarks exec:java "-Dexec.args=simulation" # both simulations, timed, CSV files in results/
 mvn -q -pl benchmarks exec:java "-Dexec.args=sweep"      # contention sweep (H2): 0-100% of returns to 3 or 1 hot spots
 mvn -q -pl benchmarks exec:java "-Dexec.args=scaling"    # scaling (H3): memory per riding cyclist
 mvn -q -pl benchmarks exec:java "-Dexec.args=transfers"  # truck transfers (H4): two locks vs. a two-step Pekko truck
