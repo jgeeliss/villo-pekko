@@ -1,0 +1,339 @@
+id;name;latitude;longitude;capacity
+1;Leopold II;50.8363;4.415;20
+2;Eloy;50.8362;4.326;25
+3;Porte De Flandre / Vlaamsepoort;50.8532;4.3418;21
+4;Jardin Aux Fleurs / Bloemenhof;50.8479;4.3435;20
+6;Gare Centrale / Centraal Station;50.8453;4.3565;40
+7;Parc / Park;50.8463;4.3622;25
+8;Arts-Loi / Kunst-Wet;50.8457;4.3686;42
+9;Anneessens;50.844;4.3452;35
+10;Chapelle / Kapellekerk;50.8413;4.3517;20
+11;Sablon / Zavel;50.8404;4.357;17
+12;Trone / Troon;50.8405;4.366;32
+13;Lemonnier;50.8402;4.3413;25
+14;Porte De Namur / Naamsepoort;50.8388;4.3616;42
+15;Montgomery;50.837;4.4068;25
+16;Louise / Louiza;50.836;4.3555;40
+17;Comte De Flandre / Graaf Van Vlaanderen;50.8554;4.3395;18
+18;Gutenberg;50.8477;4.3776;25
+19;Place Morichar / Moricharplein;50.828;4.3476;20
+20;Palais Royal / Koninklijk Paleis;50.8436;4.3606;20
+21;De Brouckere;50.8522;4.3532;43
+22;Jacqmain;50.8559;4.3558;23
+23;Agora;50.8463;4.3552;19
+24;Rogier;50.8553;4.3587;36
+25;Porte D'Anderlecht / Anderlechtsepoort;50.8458;4.339;25
+26;Van Lint;50.8394;4.3289;23
+28;Clemenceau;50.8421;4.3304;27
+30;Laeken / Laken;50.8537;4.3518;25
+31;Musee De La Bd / Stripmuseum;50.8503;4.3607;25
+32;Dansaert;50.8502;4.3461;35
+33;Mort Subite;50.8487;4.3561;25
+36;Place Saint-Jean / Sint-Jansplein;50.8452;4.3515;35
+37;Poelaert;50.838;4.353;25
+38;Jeu De Balle / Vossenplein;50.8379;4.3474;19
+39;Hotel Des Monnaies / Munthotel;50.8342;4.3507;25
+40;Porte De Hal / Hallepoort;50.8339;4.3432;25
+41;Saint-Roch / Sint-Rochus;50.8593;4.3548;24
+42;Porte De Ninove / Ninoofsepoort;50.8485;4.3381;25
+43;Joseph II / Jozef II;50.8453;4.3745;25
+45;Stephanie / Stefania;50.8331;4.3574;25
+46;Albertine / Albertina;50.8439;4.355;24
+47;Les Quais / Kaaien;50.8547;4.3472;20
+49;Willebroeck / Willebroek;50.8615;4.3511;25
+50;Ribaucourt;50.8609;4.3392;25
+51;Midi Fonsny / Zuid Fonsny;50.8357;4.3388;25
+53;Gare Du Midi / Zuidstation;50.8375;4.3359;40
+54;Tour Et Taxis / Thurn & Taxis;50.8634;4.3463;39
+55;Botanique / Kruidtuin;50.8532;4.3662;25
+56;Archimede / Archimedes;50.8458;4.3837;25
+57;Madou;50.8487;4.3695;24
+58;Gare Du Nord / Noordstation;50.8592;4.3594;43
+59;Place St-Josse / St-Joostplein;50.8497;4.3753;24
+60;Saint-Lazare / Sint-Lazarus;50.8574;4.3619;14
+61;Maelbeek / Maalbeek;50.8438;4.378;35
+62;Cortenbergh / Kortenberg;50.8418;4.3842;35
+63;Jules Cesar / Julius Caesar;50.8347;4.4216;20
+64;Veterinaires / Veeartsen;50.8327;4.3311;25
+65;Parvis De St-Gilles / St-Gillisvoorplein;50.83;4.3446;25
+66;Schuman;50.8434;4.3799;40
+67;Parc Cinquantenaire / Jubelpark;50.8398;4.3854;35
+68;Jean Rey;50.8403;4.3801;33
+69;Lesbroussart;50.8276;4.3638;29
+70;Aurore / Dageraad;50.8181;4.3714;25
+71;Legrand;50.815;4.372;22
+72;Ulb Solbosch / Vub  Solbosch;50.8125;4.3792;24
+73;Vleurgat;50.8239;4.3678;25
+74;Place Loix / Loixplein;50.8319;4.353;24
+75;General Baron / Generaal Baron;50.8259;4.3404;25
+77;Paul Janson;50.8274;4.3553;25
+78;Ducpetiaux;50.8237;4.3516;25
+79;Loi / Wet;50.8441;4.3749;22
+80;Ceres;50.8149;4.3768;20
+81;Pont Bockstael / Brug Bockstael;50.8703;4.3432;25
+83;Simonis;50.8628;4.3313;29
+84;Sainte-Anne / Sint-Anna;50.859;4.3301;20
+85;Etangs Noirs / Zwarte Vijvers;50.8573;4.3324;25
+86;Maison Communale Jette / Gemeentehuis Jette;50.8762;4.3245;25
+87;Miroir / Spiegel;50.8714;4.3239;25
+88;Woeste;50.8734;4.3343;25
+89;Athenee De Jette / Atheneum Van Jette;50.8711;4.3298;25
+90;Broustin;50.8674;4.3268;17
+91;Belgica;50.8678;4.3352;25
+92;Lenoir;50.8758;4.3299;24
+93;Clovis;50.8503;4.3805;19
+94;Duchesse De Brabant / Hertogin Van Brabant;50.8492;4.3292;20
+96;Hotel President / President Hotel;50.8639;4.3587;25
+97;Karreveld;50.8581;4.3187;25
+98;Cimetiere / Kerkhof;50.859;4.3124;20
+99;Jubile / Jubelfeest;50.865;4.3384;25
+100;Luxembourg / Luxemburg;50.8384;4.373;44
+101;Zellik;50.8692;4.2917;25
+102;Museum;50.8358;4.3758;25
+103;Ernest Solvay;50.8348;4.3638;20
+105;De Hennin;50.8301;4.3695;20
+106;Germoir / Mouterij;50.83;4.3786;25
+107;Defacqz;50.8277;4.359;25
+108;Flagey;50.828;4.3718;35
+109;Chatelain / Kastelein;50.824;4.3599;18
+110;Rodin;50.827;4.3824;22
+111;Etangs Mellaerts / Mellaerts Vijvers;50.8278;4.4318;25
+112;Page / Edelknaap;50.8216;4.3565;18
+113;Abbaye De La Cambre / Abdij Ter Kameren;50.82;4.3748;20
+114;Saisons / Jaargetijden;50.8204;4.3854;25
+115;Petite Suisse / Klein-Zwitserland;50.8178;4.3855;24
+116;Ulb Plaine;50.8183;4.3957;25
+117;Cimetiere D'Ixelles / Begraafplaats Van Elsene;50.816;4.391;34
+118;Schweitzer;50.8646;4.2979;25
+119;Paquot;50.8256;4.3796;20
+120;Blyckaerts;50.8329;4.3748;25
+121;Etangs / Vijvers;50.824;4.3738;25
+122;Etterbeek Gare / Etterbeek Station;50.8222;4.3893;30
+123;Bascule;50.8175;4.3665;25
+124;Charles Graux;50.8183;4.3636;25
+125;Georges Brugmann;50.8174;4.3541;25
+126;Fabry;50.8373;4.4346;25
+127;Gray;50.8322;4.3777;18
+128;Musee Du Tram / Trammuseum;50.8324;4.4324;25
+130;Rond-Point Du Souverain / Vorstrondpunt;50.8194;4.4291;23
+131;Jardin Massart / Massarttuin;50.8133;4.4348;25
+132;Deux Chaussees / Tweesteenwegen;50.8163;4.4339;19
+133;Château / Kasteel;50.8668;4.3092;24
+134;Bastogne / Bastenaken;50.8627;4.3166;25
+135;Parc Lacroix / Lacroix Park;50.8723;4.3765;25
+136;Pavillon / Paviljoen;50.8698;4.3718;24
+137;Maison Comm Schaerbeek / Gemeenteh. Schaarbeek;50.8666;4.3731;25
+138;Houffalize;50.8651;4.3785;20
+139;Liedts;50.8639;4.3667;25
+140;Azalees / Azalea;50.8627;4.3813;25
+141;Gare Du Nord / Noordstation;50.8608;4.3589;42
+142;Bienfaiteurs / Weldoeners;50.8573;4.3867;24
+143;Rtl;50.8572;4.4079;25
+144;Sainte-Marie / Sinte-Maria;50.8578;4.3681;25
+145;Coteaux / Wijnheuvelen;50.8591;4.3791;25
+146;Leopold IIi;50.8592;4.401;25
+148;Gare De Meiser / Meiser Station;50.8556;4.3948;22
+149;Jules Lebrun;50.8562;4.4034;25
+150;Meiser;50.8547;4.3985;25
+151;Louvain 494 / Leuven 494;50.8535;4.3925;25
+152;Place Dailly / Daillyplein;50.8524;4.3874;25
+153;Square Armand Steurs / Armand Steurssquare;50.8541;4.378;25
+154;Plasky;50.8512;4.3964;25
+155;Les Marronniers;50.825;4.3991;25
+156;Jamblinne De Meux;50.8472;4.3933;25
+157;Heliotropes / Heliotropen;50.8634;4.3862;25
+158;Van Ysendyck;50.868;4.3796;24
+159;Masui;50.8693;4.3626;25
+160;Elisa;50.8775;4.3803;23
+161;Demolder;50.8726;4.3799;25
+163;Chazal;50.8591;4.3916;25
+164;Kennis;50.8676;4.3858;23
+165;Cimetiere De Jette / Kerkhof Van Jette;50.8797;4.3342;20
+166;Gc Essegem;50.8762;4.3371;25
+167;Charles V / Karel V;50.869;4.3097;22
+168;Hopital Français / Frans Gasthuis;50.8664;4.3033;25
+169;Georges Eekhoud;50.8771;4.3875;25
+170;Riga;50.8745;4.3854;20
+171;Piscine Louis Nameche / Zwembad Louis Nameche;50.8548;4.3122;25
+172;Aeropolis;50.8698;4.3882;25
+173;Bichon;50.8647;4.3944;24
+174;Mennekens;50.8539;4.3163;22
+176;Colonel Bourg / Kolonel Bourg;50.8524;4.4086;25
+177;Chasseurs Ardennais / Ardense Jagers;50.8494;4.3893;25
+178;Diamant;50.8504;4.4022;22
+179;Celtes / Kelten;50.8392;4.398;44
+180;Jourdan;50.8377;4.3816;25
+181;Louis Titz;50.8357;4.3944;25
+182;Boileau;50.8317;4.4048;25
+183;La Chasse / Jacht;50.8299;4.3904;25
+184;Philippe Baucq;50.8316;4.3858;25
+185;Pere De Deken / Pater De Deken;50.8358;4.4016;25
+186;Genot;50.8618;4.3026;17
+187;Arsenal / Arsenaal;50.8266;4.3971;25
+188;Osseghem;50.8572;4.3244;24
+189;Place Van Meyel / Van Meyelplein;50.8369;4.3891;17
+190;Terdelt;50.8679;4.3907;22
+191;Artan;50.854;4.3837;24
+192;Auberge De Jeunesse / Jeugdherberg;50.8516;4.3329;25
+193;Gare De L'Ouest / Weststation;50.8489;4.3206;30
+194;Stuyvenberg;50.8859;4.342;25
+195;Westland Shopping;50.8384;4.2842;26
+196;Prince De Liege / Prins Van Luik;50.8469;4.2982;25
+197;De Smet;50.8483;4.3149;25
+199;Henri Rey;50.8437;4.305;15
+200;Veterans Coloniaux / Koloniale Veteranen;50.844;4.3138;25
+201;Peterbos;50.8414;4.296;25
+202;Aumale;50.8402;4.3134;21
+203;Demosthene;50.8405;4.3051;15
+205;De Linde;50.8355;4.2996;20
+206;Saint-Guidon / Sint-Guido;50.8349;4.3057;25
+207;Biestebroeck / Biestebroek;50.8336;4.3136;25
+208;Melba;50.8326;4.2943;25
+209;Veeweyde / Veeweide;50.8286;4.2996;25
+210;Marius Renard;50.8279;4.2887;25
+211;Metro Ceria / Metro Coovi;50.8167;4.2909;22
+212;Theo Lambert;50.827;4.2921;25
+213;La Roue / Het Rad;50.821;4.2939;15
+214;Campus Ceria / Campus Coovi;50.8159;4.2951;30
+216;Aristide Briand;50.8289;4.3039;25
+217;Bizet;50.825;4.2974;23
+218;Delacroix;50.846;4.3232;25
+219;Van Hellemont;50.8295;4.286;23
+220;Luther King;50.8249;4.2871;25
+221;Curie;50.8218;4.2846;25
+222;Merckx;50.8172;4.2804;25
+224;Rochefort;50.8244;4.3342;25
+226;Union / Unie;50.8199;4.3252;25
+227;Patinage / Schaatsen;50.8167;4.3199;20
+228;Altitude Cent / Hoogte Honderd;50.8165;4.3362;25
+229;Zaman-Forest Nat. / Zaman-Vorst Nat.;50.8137;4.3247;18
+230;Berkendael / Berkendaal;50.8184;4.3461;24
+231;Kersbeek;50.8058;4.3194;19
+232;Domaine / Domein;50.8109;4.3292;25
+233;Parc Duden / Dudenpark;50.8139;4.331;20
+235;Forest National / Vorst Nationaal;50.8101;4.3249;25
+236;Maison Communale Forest / Gemeentehuis Vorst;50.8125;4.3189;25
+237;Parvis St-Antoine / St-Antoniusvoorplein;50.828;4.3306;25
+238;Union Saint-Gilloise / Union Sint-Gillis;50.8202;4.3308;20
+239;Darwin;50.8178;4.3504;25
+240;Vanderkindere;50.8142;4.3477;23
+241;Statuaires / Beeldhouwers;50.804;4.3495;25
+242;Maison Communale Uccle / Gemeentehuis Ukkel;50.8038;4.3333;25
+243;Rond-Point Churchill / Churchillplein;50.8117;4.3533;25
+244;Bois De La Cambre / Terkamerenbos;50.8122;4.3683;20
+245;Hamoir;50.799;4.3756;25
+246;Gatti De Gamond;50.7965;4.3284;20
+247;Stalle;50.7959;4.3206;25
+248;Prince De Ligne / Prins De Ligne;50.7958;4.3734;22
+249;Saint-Job / Sint-Job;50.7942;4.3664;25
+250;Sainte-Elisabeth / Sint-Elisabeth;50.8054;4.372;25
+251;Paola;50.8004;4.327;20
+252;Bempt;50.8034;4.3148;23
+253;Reine Fabiola / Koningin Fabiola;50.8727;4.3145;25
+254;Basilique / Basiliek;50.8674;4.3203;22
+255;Sacre-Coeur De Ganshoren;50.868;4.3141;25
+256;Van Overbeke;50.8748;4.309;24
+257;Marguerite D'Autr. / Margaretha Van Oostenr.;50.8722;4.2982;25
+258;Liberte / Vrijheid;50.8622;4.3234;18
+259;Noville;50.8596;4.3341;20
+260;Triton;50.867;4.407;25
+261;Conscience;50.8688;4.3996;20
+262;Place De La Paix / Vredeplein;50.8769;4.4007;20
+263;Maison Communale Evere / Gemeentehuis Evere;50.8719;4.4032;19
+264;Notre-Dame / Onze-Lieve-Vrouw;50.871;4.3976;20
+265;Evere Shopping;50.8672;4.4029;25
+266;Gare De Bordet / Bordet Station;50.8775;4.4091;21
+267;Geneve;50.8629;4.4032;25
+268;Dunant;50.8628;4.4108;20
+269;Ciceron / Cicero;50.861;4.4215;25
+270;De Paduwa;50.8592;4.4141;25
+271;Dubois;50.8512;4.3096;25
+272;Scheutbos;50.8511;4.2998;24
+273;Tamaris / Tamarisken;50.8548;4.3063;25
+274;Corhay;50.86;4.3077;25
+275;Versailles;50.8963;4.3724;20
+276;Croix De Guerre / Oorlogskruisen;50.8895;4.3802;25
+277;Van Praet;50.8816;4.3738;21
+278;Stade / Stadion;50.8939;4.3321;25
+279;Houba-Brugmann;50.8902;4.337;25
+280;Heysel / Heizel;50.8975;4.3348;25
+281;Atomium;50.8955;4.3413;25
+282;Centenaire / Eeuwfeest;50.891;4.3448;25
+283;Piscine / Zwembad;50.8932;4.377;14
+284;Claessens;50.8731;4.3586;25
+285;Coghen;50.8135;4.339;25
+286;Bens;50.8081;4.3368;18
+287;Floreal;50.8093;4.3452;23
+288;Houzeau;50.8035;4.3589;18
+289;Square Georges Marlow / Georges Marlowsquare;50.8018;4.3408;25
+290;Gare De Calevoet / Kalevoet Station;50.7916;4.3326;24
+291;Decroly;50.8047;4.3279;19
+292;Rittweger;50.7977;4.3361;20
+293;Keym;50.8105;4.4023;25
+294;Wiener;50.7983;4.419;25
+295;Coin Du Balai / Bezemhoek;50.7937;4.4185;25
+296;Boitsfort Gare / Bosvoorde Station;50.7952;4.4082;25
+297;Tenreuken;50.805;4.4265;25
+298;Hall Des Sports / Sporthal;50.8771;4.3012;25
+299;Saint-Adrien / Sint-Adrianus;50.8095;4.3865;20
+300;Boondael Gare / Boondaal Station;50.8015;4.3928;25
+301;Marie-Jose;50.8066;4.3878;22
+303;Vieux Tilleul / Oude Linde;50.8079;4.3928;25
+305;Peter Benoit;50.8956;4.388;25
+306;Heembeek;50.8892;4.375;25
+307;Karel Bogaerd;50.8819;4.3475;20
+308;Tivoli;50.8723;4.352;19
+309;Square Du Centenaire / Eeuwfeestsquare;50.8755;4.3184;25
+310;Saint-Vincent / Sint-Vincentius;50.8799;4.4004;20
+311;Delta;50.8183;4.4041;22
+312;Centre Culturel / Cultureel Centrum;50.8171;4.4268;25
+313;Demey;50.8149;4.4172;25
+314;Herrmann-Debroux;50.8123;4.428;30
+315;Sacre-Coeur Auderghem / Heilig Hart Oudergem;50.8103;4.4358;19
+317;Geyskens;50.8201;4.4221;20
+318;Cardinal Mercier / Kardinaal Mercier;50.8805;4.3282;20
+319;Ancienne Barriere / Oude Afspanning;50.885;4.3176;20
+320;Uz Brussel;50.8865;4.311;20
+321;Sacre-Cœur De Jette / Heilig Hart Van Jette;50.8842;4.3303;19
+322;Parc Roi Baudouin / Koning Boudewijnpark;50.8896;4.3164;20
+323;Carene / Carina;50.8552;4.4153;20
+324;Thomas Balis;50.8196;4.4129;25
+325;Hankar;50.8214;4.4069;25
+326;Adeps;50.8094;4.4438;22
+327;Sibelga;50.8741;4.3622;20
+328;Heydenberg;50.8494;4.4171;20
+329;Roodebeek;50.8476;4.4361;24
+330;Vandervelde;50.8475;4.45;25
+331;Georges Henri;50.8423;4.4063;20
+332;Vergote;50.8452;4.4043;24
+333;Tractebel;50.8566;4.431;25
+334;Marcel Thiry;50.8556;4.4396;20
+335;Thiry;50.8542;4.444;20
+336;Kraainem;50.8486;4.459;17
+337;Shopping;50.8438;4.4377;20
+338;Ucl;50.8511;4.4527;24
+339;Meudon;50.8454;4.4179;22
+340;Tomberg;50.8436;4.4253;24
+342;Maison Comm. Berchem / Gemeenteh. Berchem;50.8648;4.2943;20
+343;Vandendriesch;50.8618;4.2928;20
+344;Bethleem / Bethlehem;50.8302;4.338;20
+345;Trois Tilleuls / Drie Linden;50.8027;4.4119;18
+346;Recherche / Research;50.816;4.2737;20
+347;Erasme / Erasmus;50.815;4.2654;25
+348;Hansen-Soulie;50.8311;4.3985;24
+349;Fonsny;50.8334;4.3349;20
+350;Verheyleweghen;50.8482;4.4256;22
+351;Ulb;50.8139;4.384;25
+352;Rouge-Cloître / Roodklooster;50.8143;4.4435;23
+353;Beaulieu;50.8157;4.4081;20
+354;Triomphe / Triomf;50.8215;4.4023;20
+355;Parnasse / Parnassus;50.8377;4.3692;22
+356;Sportcity;50.8297;4.4552;16
+357;Aviation / Luchtvaart;50.8346;4.4569;20
+358;Madoux;50.8271;4.4448;25
+359;Jcdecaux;50.8677;4.3575;20
+360;Stockel / Stokkel;50.8416;4.4656;24
+362;Gare De Berchem / Berchem Station;50.8725;4.2902;20
+364;Docks Bruxsel;50.8791;4.3747;20
+365;Adolphe Max;50.8541;4.3564;21
+1005;Borne Atelier Mecanos Spl;50.7979;4.2898;2

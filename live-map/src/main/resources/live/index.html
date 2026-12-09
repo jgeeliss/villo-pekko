@@ -28,7 +28,10 @@
 <script>
     const map = L.map('map').setView([50.8467, 4.3525], 13);
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 18, attribution: '&copy; OpenStreetMap contributors'
+        maxZoom: 18,
+        attribution: '&copy; OpenStreetMap contributors | stations: JCDecaux, '
+            + '<a href="https://opendata.brussels.be/explore/dataset/stations-villo-bruxelles-rbc/">opendata.brussels</a>'
+            + ' (CC BY 4.0)'
     }).addTo(map);
 
     // Red: empty, blue: full, green in between (lighter = fewer bikes).
@@ -49,14 +52,23 @@
     };
     legend.addTo(map);
 
-    // One circle per station, bigger for more docks.
+    // One circle per station, bigger for more docks. The map then zooms to fit them all.
     fetch('/stations').then(r => r.json()).then(list => {
+        const markers = [];
         for (const s of list) {
-            L.circleMarker([s.lat, s.lon], {
-                radius: 4 + s.capacity / 5, weight: 1, color: '#323f4b', fillOpacity: 0.9,
+            const marker = L.circleMarker([s.lat, s.lon], {
+                radius: 3 + s.capacity / 8, weight: 1, color: '#323f4b', fillOpacity: 0.9,
                 fillColor: colour(s.bikes, s.capacity)
-            }).addTo(map).bindPopup(`<b>${s.id}</b><br>${s.bikes} of ${s.capacity} bikes`);
+            }).addTo(map);
+            // textContent, not innerHTML: a station name is data, not HTML.
+            const popup = document.createElement('div');
+            const name = document.createElement('b');
+            name.textContent = `${s.id} ${s.name}`;
+            popup.append(name, document.createElement('br'), `${s.bikes} of ${s.capacity} bikes`);
+            marker.bindPopup(popup);
+            markers.push(marker);
         }
+        map.fitBounds(L.featureGroup(markers).getBounds(), {padding: [20, 20]});
         const empty = list.filter(s => s.bikes === 0).length;
         const full = list.filter(s => s.bikes === s.capacity).length;
         document.getElementById('stats').textContent = `${list.length} stations | empty ${empty}, full ${full}`;

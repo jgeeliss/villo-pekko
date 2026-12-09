@@ -18,13 +18,13 @@ import java.util.stream.Collectors;
 import static org.apache.pekko.http.javadsl.server.Directives.*;
 
 /**
- * The live map: the stations of the simulation on a map of Brussels in the browser.
+ * The live map: the real Villo stations (see VilloStations) on a map of Brussels in the browser.
  *
  *   mvn -pl live-map exec:java          then open http://localhost:8080
  *
  * A web server (Pekko HTTP) with two routes:
  *   GET  /            the page (resources/live/index.html), which draws the map with Leaflet
- *   GET  /stations    where the stations are and how many bikes they have, as JSON
+ *   GET  /stations    where the stations are, their names and how many bikes they have, as JSON
  *
  * Pekko HTTP runs inside an ActorSystem: it uses the system's threads and Pekko Streams for every
  * connection. Its guardian does nothing yet.
@@ -36,7 +36,7 @@ public class LiveMain {
 
     public static void main(String[] args) {
         SimulationConfig config = SimulationConfig.defaults();
-        List<Station> stations = config.createStations();
+        List<Station> stations = VilloStations.load(config.seed());
         String stationsJson = stationsJson(stations);
 
         LoggerFactory.getILoggerFactory(); // see sim-pekko's Main
@@ -65,14 +65,16 @@ public class LiveMain {
     }
 
     /**
-     * JSON by hand: one small, fixed shape does not need a library.
-     * Locale.ROOT, so a coordinate is written 50.84, not 50,84.
+     * JSON by hand: one small, fixed shape does not need a library. A quote in a name would end
+     * the JSON string, so it gets a backslash. Locale.ROOT, so a coordinate is written 50.84,
+     * not 50,84.
      */
     private static String stationsJson(List<Station> stations) {
         return stations.stream()
                 .map(s -> String.format(Locale.ROOT,
-                        "{\"id\":\"%s\",\"lat\":%.6f,\"lon\":%.6f,\"capacity\":%d,\"bikes\":%d}",
-                        s.id(), s.location().latitude(), s.location().longitude(), s.capacity(), s.bikes()))
+                        "{\"id\":\"%s\",\"name\":\"%s\",\"lat\":%.6f,\"lon\":%.6f,\"capacity\":%d,\"bikes\":%d}",
+                        s.id(), s.name().replace("\"", "\\\""), s.location().latitude(), s.location().longitude(),
+                        s.capacity(), s.bikes()))
                 .collect(Collectors.joining(",", "[", "]"));
     }
 }

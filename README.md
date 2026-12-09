@@ -12,7 +12,7 @@ Apache Pekko actors vs. Java virtual threads.
 | `sim-vthreads` | The same simulation with Java virtual threads: `LockedStation` (a station behind a lock), `Cyclist` (one trip on its own virtual thread); `VirtualThreadSimulation` (runs one simulation and returns the result) and `Main` |
 | `benchmarks` | Measurements of both simulations: `BenchmarkMain` (picks the benchmark; throughput: rent and return operations per second, Pekko vs. virtual threads), `ThroughputRun` (one throughput run of one model), `ThroughputWorker` (the Pekko worker actor), `Latencies` (p50 and p99 per operation), `SimulationBenchmark` (both simulations, timed, to `results/1-simulation-*.csv`), `ContentionSweep` (H2: more and more returns to 3 or 1 hot spots), `Scaling` (H3: heap per riding cyclist), `TransferDemo` (H4: trucks moving bikes between two stations, to `results/5-transfer-demo.csv`), `FaultDemo` (H5: a station that crashes now and then, to `results/6-fault-demo.csv`), `Charts` (SVG charts from the CSV files, to `results/charts/`), `Csv` (writes the CSV files) |
 | `microbenchmarks` | JMH: the cost of one operation in isolation. `RentBenchmark` (one rent + return on one shared station: no lock, `synchronized`, a Pekko client actor, a blocking Pekko `ask`; at 1, 4 and 16 threads), `StartBenchmark` (starting one virtual thread vs. one actor), `JmhMain` (runs them, to `results/7-jmh-summary.csv`) |
-| `live-map` | The stations on a map of Brussels in the browser (Pekko HTTP, Leaflet): `LiveMain` (the web server: the page, and the stations as JSON) |
+| `live-map` | The real Villo stations on a map of Brussels in the browser (Pekko HTTP, Leaflet): `VilloStations` (loads the 338 open stations from `villo-stations.csv`), `LiveMain` (the web server: the page, and the stations as JSON) |
 
 ## Scenarios
 
@@ -208,3 +208,8 @@ starting with `pekko-sim` or `vthreads-sim`:
 Default run: 100 stations, 2.000 trips over a 3-hour morning, 600x faster than real time,
 so one run takes about 20-35 seconds. Run `mvn install` again after changing `domain`:
 `-pl sim-pekko` uses the installed copy, not the source.
+
+The live map shows the 338 open Villo stations from
+[stations-villo-bruxelles-rbc](https://opendata.brussels.be/explore/dataset/stations-villo-bruxelles-rbc/)
+(JCDecaux, opendata.brussels, CC BY 4.0, downloaded on 9 December 2026), each with a random
+number of bikes. The benchmarks keep the 100 generated stations they were measured with.

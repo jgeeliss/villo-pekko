@@ -77,6 +77,7 @@ public final class Station {
     }
 
     public String id() { return id; }
+    public String name() { return name; }
     public GeoPoint location() { return new GeoPoint(latitude, longitude); }
     public int capacity() { return capacity; }
     public int bikes() { return bikes; }
