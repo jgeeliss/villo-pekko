@@ -41,6 +41,31 @@ moment where the bikes have left A but not yet arrived at B, and it can never ha
   bikes in the city sees too few. And B may have filled up in the meantime, so the truck needs
   an extra step to bring the leftover bikes back to A (a compensating action).
 
+**H5 in more detail.** Station S01 crashes on every 100th rent or return; 1.000 cyclists each
+do 100 trips. Three ways to handle it per model:
+
+| Virtual threads | Pekko |
+|---|---|
+| `vthreads-uncaught`: nobody catches the exception, so it ends the cyclist's thread | `pekko-stop`: no supervision, so the station actor is stopped after its first crash (Pekko's default) |
+| `vthreads-retry`: a try/catch around every station call, then retry | `pekko-restart`: the supervisor restarts the station; its bike count starts over |
+| `vthreads-durable`: the station logs every change and rebuilds from that log after a crash | `pekko-persistent`: event sourcing with Pekko Persistence; a restart replays the stored events |
+
+- *Where the crash sits:* with virtual threads it comes after the change, like a bug between
+  `bikes--` and the answer, and the caller gets an exception at once. With Pekko it comes in
+  front of the actor. Halfway would make no difference there: a stopped station is gone, a
+  restart forgets everything, and a persistent station never stored the half-done change.
+- *What the caller knows:* a method call that throws is a certain failure. An actor that crashes
+  just doesn't answer, so a Pekko cyclist waits 50 ms (a choice; normal answers take
+  microseconds), then retries, and with a slow but healthy station it may do a request twice.
+- *Counting:* every variant counts the bikes after the run. Retries that repeated a change
+  cancel out in that total (one bike too many taken, one too many docked), so `vthreads-retry`
+  counts them separately as "done twice". For `pekko-persistent` they can't be told apart from
+  lost answers.
+- *Caveats:* both logs live in memory: `vthreads-durable` appends to a plain list, Pekko sends
+  every event through its journal actor, so their speed difference says more about the log than
+  about the model. The fault is friendly (a thrown exception in a running JVM, no lost process
+  or disk), and every variant runs once, without warm-up.
+
 H1 and H2 use the two workloads in `Scenario` / `TripSchedule` (domain module):
 
 - `UNIFORM`: departures evenly over the departure time window; random origins and destinations.
