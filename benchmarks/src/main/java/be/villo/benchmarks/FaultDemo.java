@@ -672,8 +672,11 @@ final class FaultDemo {
         if (r.stationStopped()) {
             line.append(", station ").append(FAULTY_STATION).append(" stopped");
         }
-        line.append(String.format(Numbers.FORMAT, ", %,d dead, %,d bikes missing",
-                r.deadCyclists(), r.bikesMissing()));
+        line.append(String.format(Numbers.FORMAT, ", %,d dead", r.deadCyclists()));
+        // Negative missing: more bikes in the stations than at the start.
+        line.append(r.bikesMissing() < 0
+                ? String.format(Numbers.FORMAT, ", %,d extra bikes", -r.bikesMissing())
+                : String.format(Numbers.FORMAT, ", %,d bikes missing", r.bikesMissing()));
         log.info(line.toString());
     }
 }
