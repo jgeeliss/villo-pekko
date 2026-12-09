@@ -37,19 +37,30 @@ import java.util.function.BooleanSupplier;
 
 /**
  * Fault injection (H5): one station crashes on every CRASH_EVERY-th rent or return, like a
- * terminal that fails in the middle of a request. The crash comes before the station changes
- * anything, so the bike count itself stays right.
+ * terminal that fails in the middle of a request.
+ *
+ * With virtual threads the crash comes halfway, after the station changed: like a bug between
+ * bikes-- and the answer. The Station object keeps that change, and stays in use.
  *
  *   mvn -pl benchmarks exec:java "-Dexec.args=faults"
  *
  * Virtual threads, without any exception handling: the exception flies out of tryRent or
  * tryReturn, through the cyclist's code, and ends its virtual thread. That cyclist does none of
- * its remaining trips. If it crashed while returning, its bike is gone with it: in no station.
+ * its remaining trips. If it crashed while renting, the station had already given it a bike:
+ * that bike is gone with it, in no station.
  *
  * Virtual threads with a try/catch around every station call: the cyclist catches the failure
  * and simply tries again, up to MAX_RETRIES times. The station has nothing that can "die": the
  * crash only ended one method call, and the lock was released. So the retry almost always works.
  * The catch is that every caller has to remember to write it.
+ *
+ * But the cyclist only sees the exception, so it cannot know the change was already made, and
+ * its retry does it a second time: a crashed rent takes two bikes, a crashed return docks two.
+ * The Station keeps that wrong count; nothing throws it away.
+ *
+ * With Pekko the crash comes in front of the actor, before the change. Halfway would make no
+ * difference there: a stopped station is gone anyway, a restart throws its state away, and a
+ * persistent station never stored the half-done change as an event.
  *
  * Pekko, without supervision: the real StationActor, with the crash injected in front of it.
  * An actor that throws is stopped: that is Pekko Typed's default. So after its first crash S01
@@ -152,8 +163,9 @@ final class FaultDemo {
     }
 
     /**
-     * LockedStation with the fault injected inside the lock. synchronized releases the lock
-     * when the method throws too, so a crash never leaves the station locked.
+     * LockedStation with the fault injected inside the lock, after the change. synchronized
+     * releases the lock when the method throws too, so a crash never leaves the station locked;
+     * it does leave the change made.
      */
     private static final class FaultyLockedStation {
         private final Station station;
@@ -165,13 +177,15 @@ final class FaultDemo {
         }
 
         synchronized boolean tryRent() {
+            boolean rented = station.tryRent();
             faults.maybeFail(station.id());
-            return station.tryRent();
+            return rented;
         }
 
         synchronized boolean tryReturn() {
+            boolean docked = station.tryReturn();
             faults.maybeFail(station.id());
-            return station.tryReturn();
+            return docked;
         }
     }
 
@@ -180,6 +194,9 @@ final class FaultDemo {
      *   completed: trips whose bike was docked, at the destination or the fallback;
      *   returnedElsewhere: of those, docked at the fallback station;
      *   caught: failures caught by a cyclist (each one followed by a retry, unless it was the last);
+     *   doubled: vthreads-retry only, changes made twice: every caught crash came after the
+     *   change, so the retry repeated it. Rents and returns hit about equally often, so in
+     *   bikesMissing they mostly cancel out: this is the real number of wrong changes;
      *   givenUp: trips given up after MAX_RETRIES retries, at the origin, or at the destination
      *   and the fallback (then the bike stays with the cyclist);
      *   deadCyclists: cyclists whose thread ended with an exception;
@@ -187,8 +204,9 @@ final class FaultDemo {
      *   stationStopped: Pekko only, the faulty station actor was stopped;
      *   bikesMissing: bikes in no station at the end.
      */
-    private record Result(String variant, int crashes, int completed, int returnedElsewhere, int caught, int givenUp,
-                          int deadCyclists, int timeouts, boolean stationStopped, int bikesMissing, long wallNanos) {}
+    private record Result(String variant, int crashes, int completed, int returnedElsewhere, int caught, int doubled,
+                          int givenUp, int deadCyclists, int timeouts, boolean stationStopped, int bikesMissing,
+                          long wallNanos) {}
 
     /** Only static methods: no instances. */
     private FaultDemo() {
@@ -253,8 +271,8 @@ final class FaultDemo {
         }
         long wall = System.nanoTime() - start;
         return new Result(retry ? "vthreads-retry" : "vthreads-uncaught", faults.crashes.get(), completed.get(),
-                returnedElsewhere.get(), caught.get(), givenUp.get(), deadCyclists.get(), 0, false,
-                bikesBefore - bikesIn(stationList), wall);
+                returnedElsewhere.get(), caught.get(), retry ? caught.get() : 0, givenUp.get(), deadCyclists.get(), 0,
+                false, bikesBefore - bikesIn(stationList), wall);
     }
 
     /**
@@ -323,7 +341,7 @@ final class FaultDemo {
         }
 
         Cyclist.Done sum = result.sum();
-        return new Result(recovery.variant, faults.crashes.get(), sum.completed(), sum.returnedElsewhere(), 0,
+        return new Result(recovery.variant, faults.crashes.get(), sum.completed(), sum.returnedElsewhere(), 0, 0,
                 sum.givenUp(), 0, sum.timeouts(), result.stationStopped(), bikesBefore - bikesAfter,
                 result.wallNanos());
     }
@@ -641,6 +659,9 @@ final class FaultDemo {
         }
         if (r.caught() > 0) {
             line.append(String.format(Numbers.FORMAT, ", %,d caught", r.caught()));
+        }
+        if (r.doubled() > 0) {
+            line.append(String.format(Numbers.FORMAT, ", %,d done twice", r.doubled()));
         }
         if (r.givenUp() > 0) {
             line.append(String.format(Numbers.FORMAT, ", %,d gave up", r.givenUp()));
