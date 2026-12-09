@@ -61,9 +61,9 @@ import java.util.function.BooleanSupplier;
  *
  * Pekko, with supervision: the same actor, but its supervisor restarts it after a crash instead
  * of stopping it. The mailbox stays, so later messages still arrive; only the message that was
- * being handled is lost, and the cyclist's timeout and retry cover that. The restarted actor
- * starts from StationActor.create(station) again, with the same Station object: the bike count
- * survives only because it lives outside the actor. (A real crash would lose it.)
+ * being handled is lost, and the cyclist's timeout and retry cover that. But the state is lost
+ * too: the station's Station object lives inside the actor, and a restart starts the actor with a
+ * fresh one, back to its first bike count. Every rent and return since the start is forgotten.
  *
  * Pekko, persistent: restarted the same way, but the station is a PersistentStationActor. Its
  * count lives in no object outside the actor: after every restart Pekko replays the station's
@@ -102,7 +102,7 @@ final class FaultDemo {
     private enum Recovery {
         /** Stopped for good (Pekko's default). */
         STOP("pekko-stop"),
-        /** Restarted; the count survives in the Station object outside the actor. */
+        /** Restarted with a fresh Station: the count starts over. */
         RESTART("pekko-restart"),
         /** Restarted; the count is rebuilt from stored events. */
         PERSISTENT("pekko-persistent");
@@ -312,13 +312,13 @@ final class FaultDemo {
         }), "faults", PERSISTENCE);
         Totals result = totals.join();
 
-        // Count the bikes. A PersistentStationActor keeps its count inside: ask every station,
-        // while the system still runs. The others count in their Station objects: read those
-        // after the system has stopped (a stopped S01 would never answer).
-        int bikesAfter = recovery == Recovery.PERSISTENT ? bikes(system, stationRefs.join()) : -1;
+        // Count the bikes. Restarted and persistent stations keep their count inside the actor:
+        // ask every station, while the system still runs. Stopped ones use the shared Station
+        // objects: read those after the system has stopped (a stopped S01 would never answer).
+        int bikesAfter = recovery == Recovery.STOP ? -1 : bikes(system, stationRefs.join());
         system.terminate();
         system.getWhenTerminated().toCompletableFuture().join();
-        if (recovery != Recovery.PERSISTENT) {
+        if (recovery == Recovery.STOP) {
             bikesAfter = bikesIn(stationList);
         }
 
@@ -404,16 +404,25 @@ final class FaultDemo {
      * anyway) or restart. Logging is switched off: Pekko would print every crash in two lines (the
      * message and the exception), and the summary line already counts them.
      *
+     * RESTART makes its Station inside Behaviors.setup, a copy of the given one. Pekko runs setup
+     * again on every restart, so the restarted actor gets a fresh copy: the count starts over,
+     * as it would for any actor that keeps its state in itself.
+     *
      * PERSISTENT uses a PersistentStationActor instead, with the same start: CAPACITY docks, half
      * full. That start only counts before the first event; after a restart the events decide.
      * Its fault goes inside, not in front: an interceptor would also crash it on messages that
      * arrive while it replays its events, and then it restarts in the middle of every replay.
      */
     private static Behavior<StationActor.Command> faulty(Station station, Faults faults, Recovery recovery) {
-        Behavior<StationActor.Command> withFault = recovery == Recovery.PERSISTENT
-                ? PersistentStationActor.create(station.id(), station.capacity(), station.bikes(),
-                        () -> faults.maybeFail(station.id()))
-                : Behaviors.intercept(() -> new FaultInterceptor(station.id(), faults), StationActor.create(station));
+        Behavior<StationActor.Command> withFault = switch (recovery) {
+            case STOP -> Behaviors.intercept(() -> new FaultInterceptor(station.id(), faults),
+                    StationActor.create(station));
+            case RESTART -> Behaviors.intercept(() -> new FaultInterceptor(station.id(), faults),
+                    Behaviors.setup(context -> StationActor.create(new Station(station.id(), station.id(), 0, 0,
+                            station.capacity(), station.bikes()))));
+            case PERSISTENT -> PersistentStationActor.create(station.id(), station.capacity(), station.bikes(),
+                    () -> faults.maybeFail(station.id()));
+        };
         SupervisorStrategy strategy = recovery == Recovery.STOP ? SupervisorStrategy.stop() : SupervisorStrategy.restart();
         return Behaviors.supervise(withFault).onFailure(StationFailure.class, strategy.withLoggingEnabled(false));
     }
