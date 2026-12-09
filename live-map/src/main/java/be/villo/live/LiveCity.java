@@ -27,8 +27,9 @@ import java.util.TreeMap;
  * The live city: the guardian of the live map's actor system. Like SimulationActor, but it never
  * ends: trips keep coming, until Ctrl+C.
  *   - At the start, spawns one StationActor per station (from sim-pekko, unchanged).
- *   - Every tick, starts TRIPS_PER_TICK new trips (CyclistActors, also from sim-pekko) of its
- *     scenario, and counts how they end.
+ *   - Every tick, starts TRIPS_PER_TICK new trips (CyclistActors, also from sim-pekko) of the
+ *     current scenario, and counts how they end.
+ *   - SetScenario, from the web page, switches between uniform load and rush hour.
  *   - GetState answers with the latest bike counts and totals, for the web page.
  *
  * The bike counts are as old as the previous GetState: an actor cannot read the stations, it can
@@ -39,7 +40,7 @@ public class LiveCity extends AbstractBehavior<LiveCity.Command> {
 
     // ---- Messages the actor can receive (protocol) ----
 
-    public sealed interface Command permits Tick, TripFinished, StationAnswered, GetState {}
+    public sealed interface Command permits Tick, TripFinished, StationAnswered, SetScenario, GetState {}
 
     /** Our own fixed-rate timer: one simulated tick has passed. */
     private record Tick() implements Command {}
@@ -49,6 +50,9 @@ public class LiveCity extends AbstractBehavior<LiveCity.Command> {
 
     /** A station's answer to GetStatus, with the id added by the ask (StationStatus has none). */
     private record StationAnswered(String stationId, int bikes) implements Command {}
+
+    /** From the web page: start trips of this scenario from now on. */
+    public record SetScenario(Scenario scenario) implements Command {}
 
     /** From the web page's stream: what does the city look like now? */
     public record GetState(ActorRef<CityState> replyTo) implements Command {}
@@ -72,12 +76,13 @@ public class LiveCity extends AbstractBehavior<LiveCity.Command> {
 
     private final CityMap map;
     private final Map<String, ActorRef<StationActor.Command>> stations;
-    private final Scenario scenario;
     private final Duration tick;
     private final TimeScale timeScale;
     private final long seed;
     private final ActorRef<TripOutcome> outcomeAdapter;
 
+    /** Changed by SetScenario; the trips already riding keep their destination. */
+    private Scenario scenario;
     private Duration simNow = Duration.ZERO;
     private long tickNumber;
     private int started;
@@ -105,6 +110,8 @@ public class LiveCity extends AbstractBehavior<LiveCity.Command> {
         this.timeScale = timeScale;
         this.seed = seed;
         this.outcomeAdapter = context.messageAdapter(TripOutcome.class, TripFinished::new);
+        // Without this, getLog() lines show Pekko's internal ActorCell as the logger name.
+        context.setLoggerName(LiveCity.class);
 
         Map<String, ActorRef<StationActor.Command>> refs = new HashMap<>();
         for (Station station : stationList) {
@@ -125,6 +132,7 @@ public class LiveCity extends AbstractBehavior<LiveCity.Command> {
                 .onMessage(Tick.class, this::onTick)
                 .onMessage(TripFinished.class, this::onTripFinished)
                 .onMessage(StationAnswered.class, this::onStationAnswered)
+                .onMessage(SetScenario.class, this::onSetScenario)
                 .onMessage(GetState.class, this::onGetState)
                 .build();
     }
@@ -167,6 +175,12 @@ public class LiveCity extends AbstractBehavior<LiveCity.Command> {
 
     private Behavior<Command> onStationAnswered(StationAnswered answer) {
         bikes.put(answer.stationId(), answer.bikes());
+        return this;
+    }
+
+    private Behavior<Command> onSetScenario(SetScenario set) {
+        scenario = set.scenario();
+        getContext().getLog().info("live-map | scenario {}", scenario);
         return this;
     }
 

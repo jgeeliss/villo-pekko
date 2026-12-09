@@ -9,6 +9,7 @@ import org.apache.pekko.actor.typed.ActorSystem;
 import org.apache.pekko.http.javadsl.Http;
 import org.apache.pekko.http.javadsl.model.ContentTypes;
 import org.apache.pekko.http.javadsl.model.HttpEntities;
+import org.apache.pekko.http.javadsl.model.StatusCodes;
 import org.apache.pekko.http.javadsl.model.ws.Message;
 import org.apache.pekko.http.javadsl.model.ws.TextMessage;
 import org.apache.pekko.http.javadsl.server.Route;
@@ -21,26 +22,32 @@ import org.apache.pekko.stream.typed.javadsl.ActorFlow;
 import org.slf4j.LoggerFactory;
 
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.stream.Collectors;
 
 import static org.apache.pekko.http.javadsl.server.Directives.*;
+import static org.apache.pekko.http.javadsl.server.PathMatchers.segment;
 
 /**
  * The live map: the Pekko simulation without end, on a map of Brussels in the browser.
  *
  *   mvn -pl live-map exec:java                              then open http://localhost:8080
- *   mvn -pl live-map exec:java "-Dexec.args=RUSH_HOUR"      the same, with rush-hour trips
+ *   mvn -pl live-map exec:java "-Dexec.args=RUSH_HOUR"      the same, starting with rush hour
  *
  * Three parts:
  *   - LiveCity, an actor: the stations and cyclists (see there).
  *   - A stream (Pekko Streams) that asks LiveCity for its state 4 times a second and hands every
  *     answer, as JSON, to all open browser pages.
- *   - The web server (Pekko HTTP), with three routes:
- *       GET  /            the page (resources/live/index.html), which draws the map with Leaflet
- *       GET  /stations    where the stations are, their names and their first bike counts, as JSON
- *       GET  /live        the WebSocket with the state, as JSON, 4 times a second
+ *   - The web server (Pekko HTTP), with these routes:
+ *       GET  /                     the page (resources/live/index.html), which draws the map with Leaflet
+ *       GET  /stations             where the stations are, their names and first bike counts, as JSON
+ *       GET  /live                 the WebSocket with the state, as JSON, 4 times a second
+ *       POST /scenario/UNIFORM     start uniform trips from now on; RUSH_HOUR: rush-hour trips
+ *
+ * A POST only tells the actor (tell) and answers 202 Accepted at once: the change shows on the
+ * map a moment later, with the next state.
  */
 public class LiveMain {
 
@@ -50,7 +57,7 @@ public class LiveMain {
     private static final Duration REFRESH = Duration.ofMillis(250);
 
     public static void main(String[] args) {
-        // "UNIFORM" (the default) or "RUSH_HOUR"
+        // The first scenario: "UNIFORM" (the default) or "RUSH_HOUR". The page can switch later.
         Scenario scenario = args.length > 0 ? Scenario.valueOf(args[0]) : Scenario.UNIFORM;
         SimulationConfig config = SimulationConfig.defaults();
         List<Station> stations = config.createStations();
@@ -89,7 +96,15 @@ public class LiveMain {
                 // A WebSocket is a Flow: messages from the browser in, messages to it out. We
                 // ignore what comes in, and send the states.
                 path("live", () -> handleWebSocketMessages(Flow.fromSinkAndSource(Sink.ignore(),
-                        states.map(json -> (Message) TextMessage.create(json))))));
+                        states.map(json -> (Message) TextMessage.create(json))))),
+                // segment() matches one part of the path and hands it to the lambda as a String.
+                path(segment("scenario").slash(segment()), name -> post(() -> {
+                    if (Arrays.stream(Scenario.values()).noneMatch(s -> s.name().equals(name))) {
+                        return complete(StatusCodes.NOT_FOUND);
+                    }
+                    system.tell(new LiveCity.SetScenario(Scenario.valueOf(name)));
+                    return complete(StatusCodes.ACCEPTED);
+                })));
 
         // bind does not block: it returns a CompletionStage. The JVM keeps running because the
         // ActorSystem's threads do; Ctrl+C stops it.

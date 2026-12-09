@@ -12,7 +12,7 @@ Apache Pekko actors vs. Java virtual threads.
 | `sim-vthreads` | The same simulation with Java virtual threads: `LockedStation` (a station behind a lock), `Cyclist` (one trip on its own virtual thread); `VirtualThreadSimulation` (runs one simulation and returns the result) and `Main` |
 | `benchmarks` | Measurements of both simulations: `BenchmarkMain` (picks the benchmark; throughput: rent and return operations per second, Pekko vs. virtual threads), `ThroughputRun` (one throughput run of one model), `ThroughputWorker` (the Pekko worker actor), `Latencies` (p50 and p99 per operation), `SimulationBenchmark` (both simulations, timed, to `results/1-simulation-*.csv`), `ContentionSweep` (H2: more and more returns to 3 or 1 hot spots), `Scaling` (H3: heap per riding cyclist), `TransferDemo` (H4: trucks moving bikes between two stations, to `results/5-transfer-demo.csv`), `FaultDemo` (H5: a station that crashes now and then, to `results/6-fault-demo.csv`), `Charts` (SVG charts from the CSV files, to `results/charts/`), `Csv` (writes the CSV files) |
 | `microbenchmarks` | JMH: the cost of one operation in isolation. `RentBenchmark` (one rent + return on one shared station: no lock, `synchronized`, a Pekko client actor, a blocking Pekko `ask`; at 1, 4 and 16 threads), `StartBenchmark` (starting one virtual thread vs. one actor), `JmhMain` (runs them, to `results/7-jmh-summary.csv`) |
-| `live-map` | The Pekko simulation without end, on a map of Brussels in the browser (Pekko HTTP, Pekko Streams, Leaflet): `LiveCity` (the guardian: the stations, new trips every tick, the latest state), `LiveMain` (the web server: the page, the stations as JSON, a WebSocket with the state 4 times a second) |
+| `live-map` | The Pekko simulation without end, on a map of Brussels in the browser (Pekko HTTP, Pekko Streams, Leaflet): `LiveCity` (the guardian: the stations, new trips every tick, switches between uniform and rush hour, the latest state), `LiveMain` (the web server: the page, the stations as JSON, a WebSocket with the state 4 times a second, buttons for the scenario) |
 
 ## Scenarios
 
@@ -196,7 +196,7 @@ mvn -q -pl benchmarks exec:java "-Dexec.args=charts"     # SVG charts in results
 java --sun-misc-unsafe-memory-access=allow -jar microbenchmarks/target/microbenchmarks.jar        # JMH (after mvn install): the cost of one operation
 java --sun-misc-unsafe-memory-access=allow -jar microbenchmarks/target/microbenchmarks.jar quick  # the same, shorter: a check that it works
 mvn -q -pl live-map exec:java                            # the live map: open http://localhost:8080
-mvn -q -pl live-map exec:java "-Dexec.args=RUSH_HOUR"    # the same, with rush-hour trips
+mvn -q -pl live-map exec:java "-Dexec.args=RUSH_HOUR"    # the same, starting with rush hour
 ```
 
 While it runs, each version logs a progress line every 10 simulated minutes (about once a second),

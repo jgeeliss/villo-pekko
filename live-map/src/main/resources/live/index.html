@@ -13,6 +13,9 @@
         header { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; padding: 8px 16px;
                  background: #1f2933; color: #f5f7fa; }
         header h1 { font-size: 16px; margin: 0; }
+        header button { font: inherit; padding: 4px 12px; border: 1px solid #9aa5b1; border-radius: 4px;
+                        background: transparent; color: inherit; cursor: pointer; }
+        header button.active { background: #f5f7fa; color: #1f2933; }
         #stats { font-variant-numeric: tabular-nums; }
         #status { margin-left: auto; color: #9aa5b1; }
         #map { flex: 1; }
@@ -23,6 +26,10 @@
 <body>
 <header>
     <h1>Villo live map (Pekko)</h1>
+    <span>
+        <button id="UNIFORM">Uniform</button>
+        <button id="RUSH_HOUR">Rush hour</button>
+    </span>
     <span id="stats"></span>
     <span id="status">connecting...</span>
 </header>
@@ -83,6 +90,11 @@
         return div;
     }
 
+    // A button only asks the server; it lights up when a state with that scenario comes back.
+    for (const scenario of ['UNIFORM', 'RUSH_HOUR']) {
+        document.getElementById(scenario).onclick = () => fetch(`/scenario/${scenario}`, {method: 'POST'});
+    }
+
     function show(state) {
         for (const [id, bikes] of Object.entries(state.bikes)) {
             const s = stations[id];
@@ -94,10 +106,13 @@
         const empty = all.filter(s => s.bikes === 0).length;
         const full = all.filter(s => s.bikes === s.capacity).length;
         document.getElementById('stats').textContent =
-            `${state.scenario} ${state.time} | riding ${nf.format(state.riding)}`
+            `${state.time} | riding ${nf.format(state.riding)}`
             + ` | completed ${nf.format(state.completed)} (${nf.format(state.rerouted)} rerouted)`
             + ` | no bike ${nf.format(state.noBike)} | no dock ${nf.format(state.noDock)}`
             + ` | empty ${empty}, full ${full}`;
+        for (const scenario of ['UNIFORM', 'RUSH_HOUR']) {
+            document.getElementById(scenario).classList.toggle('active', state.scenario === scenario);
+        }
     }
 
     // The WebSocket: one state, as JSON, 4 times a second. Reconnects when the server restarts.
