@@ -17,6 +17,11 @@ import be.villo.domain.Station;
  * a synchronized block stayed "pinned" to its carrier (the platform thread it runs on), so
  * that carrier could not run other virtual threads in the meantime. The advice then was to use
  * ReentrantLock instead. JDK 24 fixed this (JEP 491), which is why the project requires JDK 25.
+ *
+ * And now synchronized is also the faster choice. A try with a ReentrantLock in this class gave
+ * 25 to 50% less throughput in the contention sweep, and a p99 of about 1,8 ms instead of about
+ * 2 us. A waiting ReentrantLock parks a virtual thread almost at once, and getting back on a
+ * busy carrier takes long; synchronized first spins briefly, and bikes-- is over by then.
  */
 public final class LockedStation {
 

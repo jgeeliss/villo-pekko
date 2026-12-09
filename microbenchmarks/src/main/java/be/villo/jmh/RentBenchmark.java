@@ -27,7 +27,6 @@ import org.slf4j.LoggerFactory;
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * The cost of one rent plus one return, as the caller sees it, on ONE shared station.
@@ -38,8 +37,6 @@ import java.util.concurrent.locks.ReentrantLock;
  *   - plain: the bare Station, no protection. The floor, only there for reference: with more
  *     than one thread its count goes wrong.
  *   - synchronizedMethods: LockedStation, exactly what the virtual-threads version calls.
- *   - reentrantLock: the same with a ReentrantLock instead of synchronized, the other lock Java
- *     offers.
  *   - pekkoActorClient: a client actor and the real StationActor exchange the messages, as in
  *     the throughput benchmark: the cost of a message round trip between two actors.
  *   - pekkoAsk: ordinary blocking code asks the station actor and waits for each answer: what a
@@ -64,7 +61,6 @@ public class RentBenchmark {
 
     private Station plain;
     private LockedStation locked;
-    private ReentrantLockStation reentrant;
     /** The actor system, with a StationActor as its guardian: the system is the station's address. */
     private ActorSystem<StationActor.Command> system;
 
@@ -73,7 +69,6 @@ public class RentBenchmark {
     public void setUp() {
         plain = station();
         locked = new LockedStation(station());
-        reentrant = new ReentrantLockStation(station());
         // Start SLF4J (and so Logback) now, on this thread. Otherwise Pekko's first log message
         // arrives from another thread while SLF4J is still starting up, and SLF4J prints a
         // notice that it held that message back and "replayed" it.
@@ -100,11 +95,6 @@ public class RentBenchmark {
     @Benchmark
     public boolean synchronizedMethods() {
         return locked.tryRent() & locked.tryReturn();
-    }
-
-    @Benchmark
-    public boolean reentrantLock() {
-        return reentrant.tryRent() & reentrant.tryReturn();
     }
 
     /** One client actor per benchmark thread, as in the throughput benchmark: actors talking to actors. */
@@ -204,38 +194,6 @@ public class RentBenchmark {
                 station.tell(new StationActor.RentBike(rentAnswers));
             }
             return this;
-        }
-    }
-
-    /**
-     * LockedStation's twin with a ReentrantLock. It does the same, but waiting threads queue up
-     * differently: a ReentrantLock parks them in its own queue, synchronized first spins and
-     * then inflates to a monitor.
-     */
-    static final class ReentrantLockStation {
-        private final Station station;
-        private final ReentrantLock lock = new ReentrantLock();
-
-        ReentrantLockStation(Station station) {
-            this.station = station;
-        }
-
-        boolean tryRent() {
-            lock.lock();
-            try {
-                return station.tryRent();
-            } finally {
-                lock.unlock();
-            }
-        }
-
-        boolean tryReturn() {
-            lock.lock();
-            try {
-                return station.tryReturn();
-            } finally {
-                lock.unlock();
-            }
         }
     }
 }
