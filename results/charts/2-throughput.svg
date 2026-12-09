@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="380" viewBox="0 0 640 380" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+<rect width="640" height="380" fill="#ffffff"/>
+<text x="24.0" y="32.0" fill="#191919" font-size="17" text-anchor="start" font-weight="600">Throughput: rent and return operations per second</text>
+<text x="24.0" y="54.0" fill="#666666" font-size="13" text-anchor="start">Median of 5 runs, 1.000 workers × 1.000 trips (higher is better)</text>
+<rect x="60.0" y="64.0" width="12" height="12" rx="2" fill="#257de0"/>
+<text x="82.0" y="74.0" fill="#191919" font-size="13" text-anchor="start">Pekko actors</text>
+<rect x="200.0" y="64.0" width="12" height="12" rx="2" fill="#f47230"/>
+<text x="222.0" y="74.0" fill="#191919" font-size="13" text-anchor="start">Virtual threads</text>
+<line x1="56.0" y1="332.0" x2="616.0" y2="332.0" stroke="#e6e6e6" stroke-width="1.0"/>
+<text x="48.0" y="336.0" fill="#666666" font-size="12" text-anchor="end">0</text>
+<line x1="56.0" y1="275.0" x2="616.0" y2="275.0" stroke="#e6e6e6" stroke-width="1.0"/>
+<text x="48.0" y="279.0" fill="#666666" font-size="12" text-anchor="end">10M</text>
+<line x1="56.0" y1="218.0" x2="616.0" y2="218.0" stroke="#e6e6e6" stroke-width="1.0"/>
+<text x="48.0" y="222.0" fill="#666666" font-size="12" text-anchor="end">20M</text>
+<line x1="56.0" y1="161.0" x2="616.0" y2="161.0" stroke="#e6e6e6" stroke-width="1.0"/>
+<text x="48.0" y="165.0" fill="#666666" font-size="12" text-anchor="end">30M</text>
+<line x1="56.0" y1="104.0" x2="616.0" y2="104.0" stroke="#e6e6e6" stroke-width="1.0"/>
+<text x="48.0" y="108.0" fill="#666666" font-size="12" text-anchor="end">40M</text>
+<text x="48.0" y="92.0" fill="#666666" font-size="12" text-anchor="end">ops/s</text>
+<path d="M171.0 332.0 V289.1 Q171.0 285.1 175.0 285.1 H191.0 Q195.0 285.1 195.0 289.1 V332.0 Z" fill="#257de0"/>
+<text x="183.0" y="279.1" fill="#191919" font-size="12" text-anchor="middle">8,2M</text>
+<path d="M197.0 332.0 V126.8 Q197.0 122.8 201.0 122.8 H217.0 Q221.0 122.8 221.0 126.8 V332.0 Z" fill="#f47230"/>
+<text x="209.0" y="116.8" fill="#191919" font-size="12" text-anchor="middle">36,7M</text>
+<text x="196.0" y="354.0" fill="#191919" font-size="13" text-anchor="middle">Uniform load</text>
+<path d="M451.0 332.0 V298.1 Q451.0 294.1 455.0 294.1 H471.0 Q475.0 294.1 475.0 298.1 V332.0 Z" fill="#257de0"/>
+<text x="463.0" y="288.1" fill="#191919" font-size="12" text-anchor="middle">6,6M</text>
+<path d="M477.0 332.0 V190.5 Q477.0 186.5 481.0 186.5 H497.0 Q501.0 186.5 501.0 190.5 V332.0 Z" fill="#f47230"/>
+<text x="489.0" y="180.5" fill="#191919" font-size="12" text-anchor="middle">25,5M</text>
+<text x="476.0" y="354.0" fill="#191919" font-size="13" text-anchor="middle">Rush hour</text>
+<line x1="56.0" y1="332.0" x2="616.0" y2="332.0" stroke="#b3b3b3" stroke-width="1.0"/>
+</svg>

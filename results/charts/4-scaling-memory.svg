@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="380" viewBox="0 0 640 380" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+<rect width="640" height="380" fill="#ffffff"/>
+<text x="24.0" y="32.0" fill="#191919" font-size="17" text-anchor="start" font-weight="600">Memory per riding cyclist</text>
+<text x="24.0" y="54.0" fill="#666666" font-size="13" text-anchor="start">Extra heap while all cyclists ride at once, divided by the number of cyclists (lower is better)</text>
+<line x1="56.0" y1="70.0" x2="76.0" y2="70.0" stroke="#257de0" stroke-width="2.0"/>
+<text x="82.0" y="74.0" fill="#191919" font-size="13" text-anchor="start">Pekko actors</text>
+<line x1="196.0" y1="70.0" x2="216.0" y2="70.0" stroke="#f47230" stroke-width="2.0" stroke-dasharray="6 4"/>
+<text x="222.0" y="74.0" fill="#191919" font-size="13" text-anchor="start">Virtual threads</text>
+<line x1="56.0" y1="324.0" x2="470.0" y2="324.0" stroke="#e6e6e6" stroke-width="1.0"/>
+<text x="48.0" y="328.0" fill="#666666" font-size="12" text-anchor="end">0</text>
+<line x1="56.0" y1="269.0" x2="470.0" y2="269.0" stroke="#e6e6e6" stroke-width="1.0"/>
+<text x="48.0" y="273.0" fill="#666666" font-size="12" text-anchor="end">500 B</text>
+<line x1="56.0" y1="214.0" x2="470.0" y2="214.0" stroke="#e6e6e6" stroke-width="1.0"/>
+<text x="48.0" y="218.0" fill="#666666" font-size="12" text-anchor="end">1.000 B</text>
+<line x1="56.0" y1="159.0" x2="470.0" y2="159.0" stroke="#e6e6e6" stroke-width="1.0"/>
+<text x="48.0" y="163.0" fill="#666666" font-size="12" text-anchor="end">1.500 B</text>
+<line x1="56.0" y1="104.0" x2="470.0" y2="104.0" stroke="#e6e6e6" stroke-width="1.0"/>
+<text x="48.0" y="108.0" fill="#666666" font-size="12" text-anchor="end">2.000 B</text>
+<text x="56.0" y="344.0" fill="#666666" font-size="12" text-anchor="middle">10.000</text>
+<text x="263.0" y="344.0" fill="#666666" font-size="12" text-anchor="middle">100.000</text>
+<text x="470.0" y="344.0" fill="#666666" font-size="12" text-anchor="middle">1.000.000</text>
+<text x="263.0" y="364.0" fill="#666666" font-size="12" text-anchor="middle">Cyclists riding at the same time (log scale)</text>
+<line x1="56.0" y1="324.0" x2="470.0" y2="324.0" stroke="#b3b3b3" stroke-width="1.0"/>
+<polyline points="56.0,167.5 263.0,166.1 470.0,166.1" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="56.0" cy="167.5" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="263.0" cy="166.1" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="470.0" cy="166.1" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<text x="482.0" y="170.1" fill="#191919" font-size="12" text-anchor="start">Pekko actors 1.435 B</text>
+<polyline points="56.0,192.0 263.0,196.2 470.0,199.5" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<circle cx="56.0" cy="192.0" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="263.0" cy="196.2" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="470.0" cy="199.5" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<text x="482.0" y="203.5" fill="#191919" font-size="12" text-anchor="start">Virtual threads 1.132 B</text>
+</svg>

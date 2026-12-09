@@ -1,0 +1,5 @@
+variant,trucks,transfers,completed,bikes_moved,deadlocked,stuck_trucks,retries,brought_back,bikes_on_trucks,audits,audits_off,max_deviation,bikes_before,bikes_after,wall_ms
+vthreads-naive,50,10000,26,120,true,50,0,0,0,0,0,0,100,100,2017.902
+vthreads-ordered,50,10000,10000,33870,false,0,0,0,0,2,0,0,100,100,40.621
+vthreads-trylock,50,10000,10000,31385,false,0,3436,0,0,24,0,0,100,100,49.643
+pekko-two-step,50,10000,10000,19810,false,0,0,89,0,3080,105,100,100,100,63.784

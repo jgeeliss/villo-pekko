@@ -1,0 +1,15 @@
+benchmark,method,threads,ns_per_op,error_ns_99pct,ops_per_s_total,alloc_bytes_per_op
+RentBenchmark,pekkoActorClient,1,3836.90,970.36,260627,578.8
+RentBenchmark,pekkoAsk,1,21514.15,3404.33,46481,1426.6
+RentBenchmark,plain,1,2.50,0.32,399326497,0.0
+RentBenchmark,synchronizedMethods,1,62.53,4.05,15992474,0.0
+RentBenchmark,pekkoActorClient,4,11488.52,4604.89,348174,577.7
+RentBenchmark,pekkoAsk,4,38856.54,4655.28,102943,1404.2
+RentBenchmark,plain,4,14.06,2.00,284423437,0.0
+RentBenchmark,synchronizedMethods,4,849.78,35.04,4707123,0.2
+RentBenchmark,pekkoActorClient,16,61149.37,8326.93,261654,577.8
+RentBenchmark,pekkoAsk,16,144262.28,2649.70,110909,1416.2
+RentBenchmark,plain,16,314.60,87.91,50857776,0.0
+RentBenchmark,synchronizedMethods,16,3569.50,1228.81,4482420,0.2
+StartBenchmark,actor,1,5044.95,597.64,198218,4616.0
+StartBenchmark,virtualThread,1,686.37,321.19,1456938,308.5

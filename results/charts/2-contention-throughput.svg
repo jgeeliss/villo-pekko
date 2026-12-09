@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="380" viewBox="0 0 640 380" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+<rect width="640" height="380" fill="#ffffff"/>
+<text x="24.0" y="32.0" fill="#191919" font-size="17" text-anchor="start" font-weight="600">Throughput kept at rush hour</text>
+<text x="24.0" y="54.0" fill="#666666" font-size="13" text-anchor="start">Rush-hour throughput as a share of the same model's uniform-load throughput (higher is better)</text>
+<line x1="56.0" y1="332.0" x2="616.0" y2="332.0" stroke="#e6e6e6" stroke-width="1.0"/>
+<text x="48.0" y="336.0" fill="#666666" font-size="12" text-anchor="end">0%</text>
+<line x1="56.0" y1="273.0" x2="616.0" y2="273.0" stroke="#e6e6e6" stroke-width="1.0"/>
+<text x="48.0" y="277.0" fill="#666666" font-size="12" text-anchor="end">25%</text>
+<line x1="56.0" y1="214.0" x2="616.0" y2="214.0" stroke="#e6e6e6" stroke-width="1.0"/>
+<text x="48.0" y="218.0" fill="#666666" font-size="12" text-anchor="end">50%</text>
+<line x1="56.0" y1="155.0" x2="616.0" y2="155.0" stroke="#e6e6e6" stroke-width="1.0"/>
+<text x="48.0" y="159.0" fill="#666666" font-size="12" text-anchor="end">75%</text>
+<line x1="56.0" y1="96.0" x2="616.0" y2="96.0" stroke="#e6e6e6" stroke-width="1.0"/>
+<text x="48.0" y="100.0" fill="#666666" font-size="12" text-anchor="end">100%</text>
+<path d="M184.0 332.0 V145.3 Q184.0 141.3 188.0 141.3 H204.0 Q208.0 141.3 208.0 145.3 V332.0 Z" fill="#257de0"/>
+<text x="196.0" y="135.3" fill="#191919" font-size="12" text-anchor="middle">81%</text>
+<text x="196.0" y="354.0" fill="#191919" font-size="13" text-anchor="middle">Pekko actors</text>
+<path d="M464.0 332.0 V171.9 Q464.0 167.9 468.0 167.9 H484.0 Q488.0 167.9 488.0 171.9 V332.0 Z" fill="#f47230"/>
+<text x="476.0" y="161.9" fill="#191919" font-size="12" text-anchor="middle">70%</text>
+<text x="476.0" y="354.0" fill="#191919" font-size="13" text-anchor="middle">Virtual threads</text>
+<line x1="56.0" y1="96.0" x2="616.0" y2="96.0" stroke="#b3b3b3" stroke-width="1.0" stroke-dasharray="4 4"/>
+<text x="616.0" y="90.0" fill="#666666" font-size="12" text-anchor="end">100% = no slowdown</text>
+<line x1="56.0" y1="332.0" x2="616.0" y2="332.0" stroke="#b3b3b3" stroke-width="1.0"/>
+</svg>

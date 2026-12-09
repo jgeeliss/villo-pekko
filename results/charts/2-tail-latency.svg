@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="430" viewBox="0 0 640 430" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+<rect width="640" height="430" fill="#ffffff"/>
+<text x="24.0" y="32.0" fill="#191919" font-size="17" text-anchor="start" font-weight="600">Tail latency (p99) of one rent or return</text>
+<text x="24.0" y="54.0" fill="#666666" font-size="13" text-anchor="start">Median of the measured runs, log scale (lower is better)</text>
+<line x1="56.0" y1="70.0" x2="76.0" y2="70.0" stroke="#257de0" stroke-width="2.0"/>
+<text x="82.0" y="74.0" fill="#191919" font-size="13" text-anchor="start">Pekko actors</text>
+<line x1="196.0" y1="70.0" x2="216.0" y2="70.0" stroke="#f47230" stroke-width="2.0" stroke-dasharray="6 4"/>
+<text x="222.0" y="74.0" fill="#191919" font-size="13" text-anchor="start">Virtual threads</text>
+<line x1="72.0" y1="348.0" x2="450.0" y2="348.0" stroke="#e6e6e6" stroke-width="1.0"/>
+<text x="64.0" y="352.0" fill="#666666" font-size="12" text-anchor="end">0,1 µs</text>
+<line x1="72.0" y1="299.2" x2="450.0" y2="299.2" stroke="#e6e6e6" stroke-width="1.0"/>
+<text x="64.0" y="303.2" fill="#666666" font-size="12" text-anchor="end">1 µs</text>
+<line x1="72.0" y1="250.4" x2="450.0" y2="250.4" stroke="#e6e6e6" stroke-width="1.0"/>
+<text x="64.0" y="254.4" fill="#666666" font-size="12" text-anchor="end">10 µs</text>
+<line x1="72.0" y1="201.6" x2="450.0" y2="201.6" stroke="#e6e6e6" stroke-width="1.0"/>
+<text x="64.0" y="205.6" fill="#666666" font-size="12" text-anchor="end">100 µs</text>
+<line x1="72.0" y1="152.8" x2="450.0" y2="152.8" stroke="#e6e6e6" stroke-width="1.0"/>
+<text x="64.0" y="156.8" fill="#666666" font-size="12" text-anchor="end">1 ms</text>
+<line x1="72.0" y1="104.0" x2="450.0" y2="104.0" stroke="#e6e6e6" stroke-width="1.0"/>
+<text x="64.0" y="108.0" fill="#666666" font-size="12" text-anchor="end">10 ms</text>
+<text x="112.0" y="370.0" fill="#191919" font-size="13" text-anchor="middle">Uniform load</text>
+<text x="410.0" y="370.0" fill="#191919" font-size="13" text-anchor="middle">Rush hour</text>
+<line x1="72.0" y1="348.0" x2="450.0" y2="348.0" stroke="#b3b3b3" stroke-width="1.0"/>
+<polyline points="112.0,161.0 410.0,146.7" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="112.0" cy="161.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="410.0" cy="146.7" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<text x="100.0" y="165.0" fill="#191919" font-size="12" text-anchor="end">678 µs</text>
+<text x="422.0" y="150.7" fill="#191919" font-size="12" text-anchor="start">Pekko actors 1,3 ms</text>
+<polyline points="112.0,318.6 410.0,280.6" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<circle cx="112.0" cy="318.6" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="410.0" cy="280.6" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<text x="100.0" y="322.6" fill="#191919" font-size="12" text-anchor="end">0,4 µs</text>
+<text x="422.0" y="284.6" fill="#191919" font-size="12" text-anchor="start">Virtual threads 2,4 µs</text>
+<text x="24.0" y="396.0" fill="#666666" font-size="12" text-anchor="start">Pekko: the full request and reply, through the mailbox.</text>
+<text x="24.0" y="414.0" fill="#666666" font-size="12" text-anchor="start">Virtual threads: the method call, waiting for the lock included.</text>
+</svg>
