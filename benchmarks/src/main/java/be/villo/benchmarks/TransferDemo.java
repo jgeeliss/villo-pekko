@@ -34,7 +34,7 @@ import java.util.concurrent.locks.ReentrantLock;
  * Truck transfers (H4): rebalancing trucks move up to LOAD bikes from one station to another.
  * Unlike renting and returning, that is an operation on two stations at once.
  *
- *   mvn -pl benchmarks exec:java "-Dexec.args=transfers"   (also writes results/transfer-demo.csv)
+ *   mvn -pl benchmarks exec:java "-Dexec.args=transfers"   (also writes results/5-transfer-demo.csv)
  *
  * With virtual threads, a truck has to hold the locks of both stations while it moves the bikes,
  * so that no bike is ever in between (in no station). The naive way: lock the origin, then the
@@ -170,7 +170,7 @@ final class TransferDemo {
         results.add(pekko());
         log(results.getLast());
 
-        Path file = BenchmarkMain.RESULTS.resolve("transfer-demo.csv");
+        Path file = BenchmarkMain.RESULTS.resolve("5-transfer-demo.csv");
         Csv.write(file,
                 List.of("variant", "trucks", "transfers", "completed", "bikes_moved", "deadlocked", "stuck_trucks",
                         "retries", "brought_back", "bikes_on_trucks", "audits", "audits_off", "max_deviation",
@@ -179,7 +179,7 @@ final class TransferDemo {
         System.out.printf("%nWrote %s%n", file);
     }
 
-    /** One line of transfer-demo.csv: every field of the result, time in ms. */
+    /** One line of 5-transfer-demo.csv: every field of the result, time in ms. */
     private static List<Object> csvRow(Result r) {
         return List.of(r.variant(), TRUCKS, TRUCKS * TRANSFERS_PER_TRUCK, r.completed(), r.bikesMoved(),
                 r.deadlocked(), r.stuckTrucks(), r.retries(), r.broughtBack(), r.onTrucks(), r.audits(),

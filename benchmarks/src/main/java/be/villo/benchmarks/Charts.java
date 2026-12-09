@@ -22,17 +22,18 @@ import java.util.function.DoubleUnaryOperator;
  *
  * No chart library: an SVG file is plain text (lines, rectangles and text with coordinates),
  * so a small builder (Svg, below) is enough. A chart whose CSV file is missing is skipped.
+ * Every chart starts with the number of the run its CSV file comes from (see BenchmarkMain.RESULTS).
  *
- *   - throughput.svg: median ops/s per model and scenario (H1, H2), from throughput-summary.csv
- *   - contention-throughput.svg: how much of its uniform-load throughput each model keeps at
+ *   - 1-empty-stations.svg: empty stations per simulated minute, both models, uniform load and
+ *     rush hour, from 1-simulation-snapshots.csv
+ *   - 2-throughput.svg: median ops/s per model and scenario (H1, H2), from 2-throughput-summary.csv
+ *   - 2-contention-throughput.svg: how much of its uniform-load throughput each model keeps at
  *     rush hour (H2), from the same file
- *   - tail-latency.svg: p99 latency, uniform load and rush hour (H2), from the same file
- *   - sweep-ratio.svg: how many times faster virtual threads are, per share of returns to the
- *     hot spots (H2), from contention-sweep.csv
- *   - scaling-memory.svg: heap per riding cyclist, 10.000 to 1.000.000 cyclists (H3), from
- *     scaling-summary.csv
- *   - empty-stations.svg: empty stations per simulated minute, both models, uniform load and
- *     rush hour, from simulation-snapshots.csv
+ *   - 2-tail-latency.svg: p99 latency, uniform load and rush hour (H2), from the same file
+ *   - 3-sweep-ratio.svg: how many times faster virtual threads are, per share of returns to the
+ *     hot spots (H2), from 3-contention-sweep.csv
+ *   - 4-scaling-memory.svg: heap per riding cyclist, 10.000 to 1.000.000 cyclists (H3), from
+ *     4-scaling-summary.csv
  *
  * Pekko is always blue and solid, virtual threads always orange (and dashed in line charts, so
  * lines on top of each other stay visible). Coordinates in the SVG use a dot
@@ -63,28 +64,28 @@ final class Charts {
     /** Writes every chart whose CSV file is there, and says which ones. */
     static void run() {
         List<String> written = new ArrayList<>();
-        Path throughput = BenchmarkMain.RESULTS.resolve("throughput-summary.csv");
+        Path snapshots = BenchmarkMain.RESULTS.resolve("1-simulation-snapshots.csv");
+        if (Files.exists(snapshots)) {
+            write(OUT.resolve("1-empty-stations.svg"), emptyStations(read(snapshots)));
+            written.add("1-empty-stations.svg");
+        }
+        Path throughput = BenchmarkMain.RESULTS.resolve("2-throughput-summary.csv");
         if (Files.exists(throughput)) {
             List<Map<String, String>> rows = read(throughput);
-            write(OUT.resolve("throughput.svg"), throughput(rows));
-            write(OUT.resolve("contention-throughput.svg"), contentionThroughput(rows));
-            write(OUT.resolve("tail-latency.svg"), tailLatency(rows));
-            written.addAll(List.of("throughput.svg", "contention-throughput.svg", "tail-latency.svg"));
+            write(OUT.resolve("2-throughput.svg"), throughput(rows));
+            write(OUT.resolve("2-contention-throughput.svg"), contentionThroughput(rows));
+            write(OUT.resolve("2-tail-latency.svg"), tailLatency(rows));
+            written.addAll(List.of("2-throughput.svg", "2-contention-throughput.svg", "2-tail-latency.svg"));
         }
-        Path sweep = BenchmarkMain.RESULTS.resolve("contention-sweep.csv");
+        Path sweep = BenchmarkMain.RESULTS.resolve("3-contention-sweep.csv");
         if (Files.exists(sweep)) {
-            write(OUT.resolve("sweep-ratio.svg"), sweepRatio(read(sweep)));
-            written.add("sweep-ratio.svg");
+            write(OUT.resolve("3-sweep-ratio.svg"), sweepRatio(read(sweep)));
+            written.add("3-sweep-ratio.svg");
         }
-        Path scaling = BenchmarkMain.RESULTS.resolve("scaling-summary.csv");
+        Path scaling = BenchmarkMain.RESULTS.resolve("4-scaling-summary.csv");
         if (Files.exists(scaling)) {
-            write(OUT.resolve("scaling-memory.svg"), scalingMemory(read(scaling)));
-            written.add("scaling-memory.svg");
-        }
-        Path snapshots = BenchmarkMain.RESULTS.resolve("simulation-snapshots.csv");
-        if (Files.exists(snapshots)) {
-            write(OUT.resolve("empty-stations.svg"), emptyStations(read(snapshots)));
-            written.add("empty-stations.svg");
+            write(OUT.resolve("4-scaling-memory.svg"), scalingMemory(read(scaling)));
+            written.add("4-scaling-memory.svg");
         }
         System.out.println(written.isEmpty()
                 ? "No CSV files in " + BenchmarkMain.RESULTS + ": run the benchmarks first"
@@ -103,7 +104,7 @@ final class Charts {
         return scenario.equals("UNIFORM") ? "Uniform load" : "Rush hour";
     }
 
-    // ---- throughput.svg: grouped bars, one group per scenario ----
+    // ---- 2-throughput.svg: grouped bars, one group per scenario ----
 
     static String throughput(List<Map<String, String>> rows) {
         int w = 640;
@@ -159,7 +160,7 @@ final class Charts {
                 .orElseThrow(() -> new IllegalArgumentException("no " + model + "/" + scenario + " row"));
     }
 
-    // ---- contention-throughput.svg: one bar per model, rush hour as a share of uniform load ----
+    // ---- 2-contention-throughput.svg: one bar per model, rush hour as a share of uniform load ----
 
     /**
      * Each model compared with itself: what share of its uniform-load throughput is left at rush
@@ -200,7 +201,7 @@ final class Charts {
         return svg.done();
     }
 
-    // ---- tail-latency.svg: p99 from uniform load to rush hour, one line per model, log scale ----
+    // ---- 2-tail-latency.svg: p99 from uniform load to rush hour, one line per model, log scale ----
 
     /**
      * A slope chart: two points per model, uniform load on the left, rush hour on the right. The
@@ -258,7 +259,7 @@ final class Charts {
         return svg.done();
     }
 
-    // ---- sweep-ratio.svg: virtual threads ÷ Pekko per hot-spot share, one panel per hot-spot count ----
+    // ---- 3-sweep-ratio.svg: virtual threads ÷ Pekko per hot-spot share, one panel per hot-spot count ----
 
     /** One series per panel, no model: neutral ink rather than a model colour. */
     static final String RATIO = "#4d4d4d";
@@ -330,7 +331,7 @@ final class Charts {
         return svg.done();
     }
 
-    // ---- scaling-memory.svg: bytes per riding cyclist, one line per model, log x ----
+    // ---- 4-scaling-memory.svg: bytes per riding cyclist, one line per model, log x ----
 
     /**
      * The extra heap while all cyclists ride, divided by the number of cyclists. The x axis is
@@ -384,7 +385,7 @@ final class Charts {
         return svg.done();
     }
 
-    // ---- empty-stations.svg: empty stations per simulated minute, one panel per scenario ----
+    // ---- 1-empty-stations.svg: empty stations per simulated minute, one panel per scenario ----
 
     /**
      * Both simulations replay the same trips with the same rules, so their lines should lie on

@@ -45,8 +45,8 @@ import java.util.concurrent.ExecutionException;
  * p50 (half of the operations are faster) and p99 (the slowest 1% take at least this long).
  *
  * Besides the table, the numbers go to two CSV files in results/, for spreadsheets and charts:
- *   - throughput-runs.csv: every run, the warm-up included (marked as such);
- *   - throughput-summary.csv: one line per scenario and model, the same numbers as the table.
+ *   - 2-throughput-runs.csv: every run, the warm-up included (marked as such);
+ *   - 2-throughput-summary.csv: one line per scenario and model, the same numbers as the table.
  */
 public final class BenchmarkMain {
 
@@ -55,7 +55,12 @@ public final class BenchmarkMain {
 
     /** Measured runs per scenario and model, after the warm-up run. Odd, so the median is one run. */
     static final int RUNS = 5;
-    /** Where the CSV files go: relative, so in the directory Maven was started from. */
+    /**
+     * Where the CSV files go: relative, so in the directory Maven was started from. Every file
+     * starts with the number of its run, so they sort per run: 1 simulation, then the
+     * hypotheses in order: 2 throughput (H1, H2), 3 sweep (H2), 4 scaling (H3), 5 transfers (H4),
+     * 6 faults (H5).
+     */
     static final Path RESULTS = Path.of("results");
 
     /** One run of one model. The label is for the log. */
@@ -152,8 +157,8 @@ public final class BenchmarkMain {
         }
         System.out.print(table);
 
-        Path runsFile = RESULTS.resolve("throughput-runs.csv");
-        Path summaryFile = RESULTS.resolve("throughput-summary.csv");
+        Path runsFile = RESULTS.resolve("2-throughput-runs.csv");
+        Path summaryFile = RESULTS.resolve("2-throughput-summary.csv");
         Csv.write(runsFile,
                 List.of("model", "scenario", "run", "warmup", "workers", "trips_per_worker", "operations",
                         "wall_ms", "ops_per_s", "p50_us", "p99_us"),
@@ -183,7 +188,7 @@ public final class BenchmarkMain {
         return new Measurement(warmUp, measured);
     }
 
-    /** One line of throughput-runs.csv: plain numbers, wall time in ms, latencies in us. */
+    /** One line of 2-throughput-runs.csv: plain numbers, wall time in ms, latencies in us. */
     private static List<Object> runRow(String model, Scenario scenario, int run, boolean warmUp, Result r) {
         return List.of(model, scenario, run, warmUp, ThroughputRun.WORKERS, ThroughputRun.TRIPS_PER_WORKER, r.operations(),
                 r.wallNanos() / 1e6, r.opsPerSecond(), r.p50Nanos() / 1e3, r.p99Nanos() / 1e3);

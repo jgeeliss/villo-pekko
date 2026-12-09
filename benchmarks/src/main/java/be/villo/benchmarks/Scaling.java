@@ -144,8 +144,8 @@ final class Scaling {
         }
         System.out.print(table);
 
-        Path runsFile = BenchmarkMain.RESULTS.resolve("scaling-runs.csv");
-        Path summaryFile = BenchmarkMain.RESULTS.resolve("scaling-summary.csv");
+        Path runsFile = BenchmarkMain.RESULTS.resolve("4-scaling-runs.csv");
+        Path summaryFile = BenchmarkMain.RESULTS.resolve("4-scaling-summary.csv");
         Csv.write(runsFile,
                 List.of("model", "cyclists", "run", "warmup", "baseline_mb", "riding_mb", "bytes_per_cyclist",
                         "ramp_ms", "platform_threads", "finished_early"),
@@ -157,7 +157,7 @@ final class Scaling {
         System.out.printf("%nWrote %s%n  and %s%n", runsFile, summaryFile);
     }
 
-    /** One line of scaling-runs.csv: heap in MB, times in ms. */
+    /** One line of 4-scaling-runs.csv: heap in MB, times in ms. */
     private static List<Object> runRow(Result r, int run, boolean warmUp) {
         return List.of(r.model(), r.cyclists(), run, warmUp, r.baselineBytes() / 1048576.0,
                 r.ridingBytes() / 1048576.0, r.bytesPerCyclist(), r.rampNanos() / 1e6,

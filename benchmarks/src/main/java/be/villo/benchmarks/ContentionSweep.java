@@ -37,8 +37,8 @@ import java.util.concurrent.ExecutionException;
  *     only very briefly (bikes++).
  * With 3 hot spots 3 threads can still work at once; with 1, everything passes one point.
  *
- * Per point and model: one warm-up and RUNS measured runs. The table and contention-sweep.csv
- * show the medians, contention-sweep-runs.csv every run. The 0% rows are the same for 3 and 1
+ * Per point and model: one warm-up and RUNS measured runs. The table and 3-contention-sweep.csv
+ * show the medians, 3-contention-sweep-runs.csv every run. The 0% rows are the same for 3 and 1
  * hot spot, so their difference shows how much runs vary by themselves.
  *
  * Drift: a laptop CPU runs fast for a while, then slows down when it gets hot. So
@@ -146,8 +146,8 @@ final class ContentionSweep {
         }
         System.out.print(table);
 
-        Path runsFile = BenchmarkMain.RESULTS.resolve("contention-sweep-runs.csv");
-        Path summaryFile = BenchmarkMain.RESULTS.resolve("contention-sweep.csv");
+        Path runsFile = BenchmarkMain.RESULTS.resolve("3-contention-sweep-runs.csv");
+        Path summaryFile = BenchmarkMain.RESULTS.resolve("3-contention-sweep.csv");
         Csv.write(runsFile,
                 List.of("hot_spots", "hot_share", "model", "run", "warmup", "operations", "wall_ms", "ops_per_s",
                         "p50_us", "p99_us"),
@@ -228,7 +228,7 @@ final class ContentionSweep {
         return trips;
     }
 
-    /** One line of contention-sweep-runs.csv: wall time (real time of the run) in ms, latencies in us. */
+    /** One line of 3-contention-sweep-runs.csv: wall time (real time of the run) in ms, latencies in us. */
     private static List<Object> runRow(int hotSpots, double share, String model, int run, boolean warmUp,
                                        ThroughputRun.Result r) {
         return List.of(hotSpots, share, model, run, warmUp, r.operations(),

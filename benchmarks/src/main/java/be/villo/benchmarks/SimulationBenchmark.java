@@ -23,9 +23,9 @@ import java.util.List;
  *   mvn -pl sim-pekko exec:java      and      mvn -pl sim-vthreads exec:java
  *
  * but all four in one go, with the results in two CSV files in results/:
- *   - simulation-summary.csv: per scenario and model, the trip outcomes, ride times,
+ *   - 1-simulation-summary.csv: per scenario and model, the trip outcomes, ride times,
  *     empty and full stations, and how long the run took in real time;
- *   - simulation-snapshots.csv: per simulated minute, the number of empty and full stations
+ *   - 1-simulation-snapshots.csv: per simulated minute, the number of empty and full stations
  *     (for a chart of how the stations run empty during rush hour).
  *
  * Unlike the throughput benchmark this does not measure speed: the simulation runs at a fixed
@@ -72,8 +72,8 @@ final class SimulationBenchmark {
             }
         }
 
-        Path summaryFile = BenchmarkMain.RESULTS.resolve("simulation-summary.csv");
-        Path snapshotsFile = BenchmarkMain.RESULTS.resolve("simulation-snapshots.csv");
+        Path summaryFile = BenchmarkMain.RESULTS.resolve("1-simulation-summary.csv");
+        Path snapshotsFile = BenchmarkMain.RESULTS.resolve("1-simulation-snapshots.csv");
         Csv.write(summaryFile,
                 List.of("model", "scenario", "trips", "completed", "rerouted", "failed_no_bike", "failed_no_dock",
                         "median_ride_s", "p99_ride_s", "max_empty", "avg_empty", "max_full", "avg_full",
