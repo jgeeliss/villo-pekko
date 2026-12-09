@@ -19,11 +19,12 @@ public record SimulationConfig(long seed, int trips, Duration departureTimeWindo
                                TimeScale timeScale) {
 
     /**
-     * 2.000 trips over a 3-hour morning, 1-minute ticks, 10 simulated minutes per real second
-     * (so a run takes about 25-35 real seconds).
+     * 6.500 trips over a 3-hour morning, 1-minute ticks, 10 simulated minutes per real second
+     * (so a run takes about 25-45 real seconds). 6.500 trips for 8.130 docks: busy enough that
+     * rush hour runs about a third of the trips into an empty station.
      */
     public static SimulationConfig defaults() {
-        return new SimulationConfig(42, 2_000, Duration.ofHours(3), Duration.ofMinutes(1), new TimeScale(600));
+        return new SimulationConfig(42, 6_500, Duration.ofHours(3), Duration.ofMinutes(1), new TimeScale(600));
     }
 
     /**

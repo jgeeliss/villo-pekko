@@ -64,8 +64,8 @@ public class LiveCity extends AbstractBehavior<LiveCity.Command> {
 
     // ---- Actor state ----
 
-    /** New trips per simulated minute. The benchmark simulation starts about 11. */
-    private static final int TRIPS_PER_TICK = 15;
+    /** New trips per simulated minute: as many as the simulation (6.500 in 180 minutes). */
+    private static final int TRIPS_PER_TICK = 36;
 
     /** How long a station may take to answer a GetStatus before we skip it this round. */
     private static final Duration STATUS_TIMEOUT = Duration.ofSeconds(1);

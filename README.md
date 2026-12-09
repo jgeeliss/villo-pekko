@@ -148,8 +148,8 @@ the caller knows: an exception is a certain failure, a missing answer is a guess
 and a retry after that guess can do a request twice. That is also why `pekko-persistent` is off:
 storing every event made the station slow enough for some answers to miss the 50 ms timeout.
 
-**The simulation itself** gives the same outcome in both models (1.889 and 1.890 of 2.000 trips
-completed at uniform load, 1.775 and 1.778 at rush hour); the lines of empty stations lie on top
+**The simulation itself** gives the same outcome in both models (5.994 for both of 6.500 trips
+completed at uniform load, 4.456 and 4.479 at rush hour); the lines of empty stations lie on top
 of each other:
 
 ![Empty stations](results/charts/1-empty-stations.svg)
@@ -203,11 +203,12 @@ While it runs, each version logs a progress line every 10 simulated minutes (abo
 starting with `pekko-sim` or `vthreads-sim`:
 
 ```
-12:00:08 pekko-sim 1h20m | started 869/2.000, riding 210, finished 659 | empty 10, full 1
+12:00:08 pekko-sim 1h20m | started 2.544/6.500, riding 1.508, finished 1.036 | empty 91, full 13
 ```
 
-Default run: 338 stations, 2.000 trips over a 3-hour morning, 600x faster than real time,
-so one run takes about 25-35 seconds. Run `mvn install` again after changing `domain`:
+Default run: 338 stations, 6.500 trips over a 3-hour morning, 600x faster than real time,
+so one run takes about 25-45 seconds. (6.500: as many trips per dock as 2.000 trips in the
+earlier generated city of 100 stations.) Run `mvn install` again after changing `domain`:
 `-pl sim-pekko` uses the installed copy, not the source.
 
 The city is the 338 open Villo stations from
