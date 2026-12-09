@@ -1,6 +1,5 @@
 package be.villo.benchmarks;
 
-import be.villo.domain.CityGenerator;
 import be.villo.domain.CityMap;
 import be.villo.domain.GeoPoint;
 import be.villo.domain.Numbers;
@@ -9,6 +8,7 @@ import be.villo.domain.ScheduledTrip;
 import be.villo.domain.Station;
 import be.villo.domain.Trip;
 import be.villo.domain.TripSchedule;
+import be.villo.domain.VilloStations;
 import be.villo.pekko.StationActor;
 import be.villo.vthreads.LockedStation;
 import org.apache.pekko.actor.typed.ActorRef;
@@ -43,7 +43,7 @@ final class ThroughputRun {
     private static final Logger log = LoggerFactory.getLogger(ThroughputRun.class);
 
     static final long SEED = 42;
-    static final int STATIONS = 100;
+    static final int STATIONS = VilloStations.count();
     /** Concurrent workers: one virtual thread or one actor each. */
     static final int WORKERS = 1_000;
     static final int TRIPS_PER_WORKER = 1_000;
@@ -205,11 +205,11 @@ final class ThroughputRun {
     }
 
     /**
-     * The simulation's 100 stations (same seed, same locations), but with CAPACITY docks,
+     * The simulation's Villo stations (same locations), but with CAPACITY docks,
      * half full. The name is not used here, so the id serves as the name.
      */
     static List<Station> bigStations() {
-        return CityGenerator.brussels(STATIONS, 4_000, SEED).stream()
+        return VilloStations.load(SEED).stream()
                 .map(s -> {
                     GeoPoint location = s.location();
                     return new Station(s.id(), s.id(), location.latitude(), location.longitude(),

@@ -11,7 +11,7 @@ class TripScheduleTest {
 
     /** Trips depart during the first 3 simulated hours. */
     private static final Duration DEPARTURE_TIME_WINDOW = Duration.ofHours(3);
-    private final CityMap map = CityMap.of(CityGenerator.brussels(100, 4_000, 42));
+    private final CityMap map = CityMap.of(VilloStations.load(42));
 
     @Test
     void sameSeedGivesSameSchedule() {

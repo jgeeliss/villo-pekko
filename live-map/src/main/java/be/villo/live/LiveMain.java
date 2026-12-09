@@ -18,7 +18,7 @@ import java.util.stream.Collectors;
 import static org.apache.pekko.http.javadsl.server.Directives.*;
 
 /**
- * The live map: the real Villo stations (see VilloStations) on a map of Brussels in the browser.
+ * The live map: the Villo stations of the simulation on a map of Brussels in the browser.
  *
  *   mvn -pl live-map exec:java          then open http://localhost:8080
  *
@@ -36,7 +36,7 @@ public class LiveMain {
 
     public static void main(String[] args) {
         SimulationConfig config = SimulationConfig.defaults();
-        List<Station> stations = VilloStations.load(config.seed());
+        List<Station> stations = config.createStations();
         String stationsJson = stationsJson(stations);
 
         LoggerFactory.getILoggerFactory(); // see sim-pekko's Main

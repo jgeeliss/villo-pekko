@@ -1,12 +1,12 @@
 package be.villo.pekko;
 
-import be.villo.domain.CityGenerator;
 import be.villo.domain.CityMap;
 import be.villo.domain.SampleStations;
 import be.villo.domain.Scenario;
 import be.villo.domain.ScheduledTrip;
 import be.villo.domain.SimulationResult;
 import be.villo.domain.Station;
+import be.villo.domain.VilloStations;
 import be.villo.domain.StationSnapshot;
 import be.villo.domain.TimeScale;
 import be.villo.domain.TripSchedule;
@@ -49,7 +49,7 @@ class SimulationActorTest {
      */
     @Test
     void runsEveryScheduledTripAndReportsOnce() {
-        List<Station> stations = CityGenerator.brussels(20, 3_000, 11);
+        List<Station> stations = VilloStations.load(11).subList(0, 20);
         List<ScheduledTrip> schedule = TripSchedule.generate(
                 Scenario.RUSH_HOUR, CityMap.of(stations), 300, Duration.ofMinutes(30), 11);
         TestProbe<SimulationResult> probe = testKit.createTestProbe();

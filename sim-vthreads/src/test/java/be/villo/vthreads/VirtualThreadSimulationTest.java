@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class VirtualThreadSimulationTest {
 
     private static final SimulationConfig SMALL = new SimulationConfig(
-            7, 20, 3_000, 200, Duration.ofMinutes(30), Duration.ofMinutes(1), new TimeScale(60_000));
+            7, 200, Duration.ofMinutes(30), Duration.ofMinutes(1), new TimeScale(60_000));
 
     @Test
     @Timeout(30)
