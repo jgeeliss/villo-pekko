@@ -59,7 +59,7 @@ public final class BenchmarkMain {
      * Where the CSV files go: relative, so in the directory Maven was started from. Every file
      * starts with the number of its run, so they sort per run: 1 simulation, then the
      * hypotheses in order: 2 throughput (H1, H2), 3 sweep (H2), 4 scaling (H3), 5 transfers (H4),
-     * 6 faults (H5).
+     * 6 faults (H5). 7 is JMH, in the microbenchmarks module.
      */
     static final Path RESULTS = Path.of("results");
 

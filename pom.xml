@@ -15,6 +15,7 @@
         <module>sim-pekko</module>
         <module>sim-vthreads</module>
         <module>benchmarks</module>
+        <module>microbenchmarks</module>
     </modules>
 
     <properties>
@@ -26,6 +27,7 @@
 
         <logback.version>1.5.18</logback.version>
         <junit.version>5.11.4</junit.version>
+        <jmh.version>1.37</jmh.version>
     </properties>
 
     <dependencyManagement>
