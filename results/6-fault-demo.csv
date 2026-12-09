@@ -1,7 +1,7 @@
 variant,trips,crashes,completed,returned_elsewhere,caught,done_twice,given_up,dead_cyclists,timeouts,station_stopped,bikes_missing,wall_ms
-vthreads-uncaught,100000,182,90903,0,0,0,0,182,0,false,91,144.073
-vthreads-retry,100000,202,100000,0,202,202,0,0,0,false,-4,85.172
-vthreads-durable,100000,202,100000,0,202,0,0,0,0,false,0,96.456
-pekko-stop,100000,1,90117,10087,0,0,9883,0,79880,true,0,606.194
-pekko-restart,100000,202,100000,0,0,0,0,0,202,false,202,379.073
-pekko-persistent,100000,198,99753,209,0,0,247,0,11582,false,305,2130.282
+vthreads-uncaught,100000,183,91227,0,0,0,0,183,0,false,78,140.407
+vthreads-retry,100000,202,100000,0,202,202,0,0,0,false,-14,66.972
+vthreads-durable,100000,202,100000,0,202,0,0,0,0,false,0,87.138
+pekko-stop,100000,1,90116,10086,0,0,9884,0,79880,true,0,472.114
+pekko-restart,100000,202,100000,0,0,0,0,0,202,false,194,288.037
+pekko-persistent,100000,199,99813,205,0,0,187,0,10892,false,568,1858.512

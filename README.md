@@ -81,15 +81,15 @@ Both are generated up front from a seed, so the two simulations replay exactly t
 
 ## Results
 
-From one full set of runs on a 16-core laptop with JDK 27. Every number below comes from the CSV
+From one full set of runs on a 16-core laptop with JDK 27, on the 338 real Villo stations. Every number below comes from the CSV
 files in `results/`, numbered per run; the charts in `results/charts/` are drawn from them
 (`-Dexec.args=charts`). Your numbers will differ, the proportions should not.
 
 | # | Hypothesis | Result |
 |---|---|---|
-| H1 | Uniform load: comparable throughput | **Wrong.** Virtual threads do about 4,5 times more |
+| H1 | Uniform load: comparable throughput | **Wrong.** Virtual threads do about 4 times more |
 | H2 | Under contention actors hold up as well or better | **Wrong.** Virtual threads stay 3 to 7 times faster |
-| H3 | Actors use less memory | **Wrong.** Virtual threads use about 20% less, and start 7 times faster |
+| H3 | Actors use less memory | **Wrong.** Virtual threads use about 13% less, and start 12 times faster |
 | H4 | Actors: no deadlock, but not atomic | **Right** |
 | H5 | Recovery takes less code with supervision | **Half right.** Less code, but not a correct state |
 
@@ -97,14 +97,14 @@ files in `results/`, numbered per run; the charts in `results/charts/` are drawn
 
 | Scenario | Pekko ops/s | p99 | Virtual threads ops/s | p99 |
 |---|---|---|---|---|
-| Uniform load | 8.224.313 | 678 µs | 36.704.589 | 0,4 µs |
-| Rush hour | 6.646.976 | 1.333 µs | 25.525.474 | 2,4 µs |
+| Uniform load | 8.055.606 | 1.302 µs | 32.877.541 | 0,4 µs |
+| Rush hour | 9.010.982 | 857 µs | 26.655.649 | 2,3 µs |
 
 ![Throughput](results/charts/2-throughput.svg)
 
 The contention sweep sends more and more returns to 3, then 1 hot-spot station. With 3 hot spots
-the gap shrinks from 6,1x (0% of returns there) to 2,9x (100%): contention does hurt the virtual
-threads more. With 1 hot spot it grows again, to 7,1x: half of all operations then go through one
+the gap shrinks from 5,0x (0% of returns there) to 3,2x (100%): contention does hurt the virtual
+threads more. With 1 hot spot it grows again, to 6,8x: half of all operations then go through one
 actor, and one actor runs on one thread at a time.
 
 ![Contention sweep](results/charts/3-sweep-ratio.svg)
@@ -113,9 +113,9 @@ JMH shows why (`results/7-jmh-summary.csv`): one rent + return under a lock cost
 a message round trip between two actors about 3,8 µs, and that allocates about 580 bytes. A
 blocking `ask` from outside the actor system costs 20 to 40 µs.
 
-**H3: memory.** A million cyclists riding at once, extra heap per cyclist: Pekko 1.435 bytes,
-virtual threads 1.132 bytes. A parked virtual thread keeps only the stack frames it uses.
-Starting them differs more: a million actors in 5,2 s, a million virtual threads in 0,7 s. JMH:
+**H3: memory.** A million cyclists riding at once, extra heap per cyclist: Pekko 1.439 bytes,
+virtual threads 1.255 bytes. A parked virtual thread keeps only the stack frames it uses.
+Starting them differs more: a million actors in 4,0 s, a million virtual threads in 0,34 s. JMH:
 5 µs and 4,6 KB to spawn an actor and let it stop, 0,7 µs and 310 bytes to start a virtual
 thread and let it finish.
 
@@ -125,21 +125,21 @@ thread and let it finish.
 
 | Variant | Completed | Bikes moved | Notes |
 |---|---|---|---|
-| `vthreads-naive` | 26 | 120 | deadlock: all 50 trucks stuck |
-| `vthreads-ordered` | 10.000 | 33.870 | lock order by station id; the auditor never off |
-| `vthreads-trylock` | 10.000 | 31.385 | 3.436 retries; the auditor never off |
-| `pekko-two-step` | 10.000 | 19.810 | no deadlock; 105 of 3.080 audits off, by up to 100 bikes; 89 loads brought back |
+| `vthreads-naive` | 14 | 70 | deadlock: all 50 trucks stuck |
+| `vthreads-ordered` | 10.000 | 33.550 | lock order by station id; the auditor never off |
+| `vthreads-trylock` | 10.000 | 31.435 | 3.984 retries; the auditor never off |
+| `pekko-two-step` | 10.000 | 20.100 | no deadlock; 116 of 5.433 audits off, by up to 90 bikes; 69 loads brought back |
 
 **H5: a crashing station.** 100.000 trips, station S01 crashes on every 100th operation:
 
 | Variant | Trips completed | Done twice | Bikes missing | Time |
 |---|---|---|---|---|
-| `vthreads-uncaught` | 90.903 (182 cyclists dead) | 0 | 91 | 144 ms |
-| `vthreads-retry` | 100.000 | 202 | 4 extra | 85 ms |
-| `vthreads-durable` | 100.000 | 0 | 0 | 96 ms |
-| `pekko-stop` | 90.117 (S01 gone, 9.883 given up) | 0 | 0 | 606 ms |
-| `pekko-restart` | 100.000 | 0 | 202 | 379 ms |
-| `pekko-persistent` | 99.753 | can't tell | 305 | 2.130 ms |
+| `vthreads-uncaught` | 91.227 (183 cyclists dead) | 0 | 78 | 140 ms |
+| `vthreads-retry` | 100.000 | 202 | 14 extra | 67 ms |
+| `vthreads-durable` | 100.000 | 0 | 0 | 87 ms |
+| `pekko-stop` | 90.116 (S01 gone, 9.884 given up) | 0 | 0 | 472 ms |
+| `pekko-restart` | 100.000 | 0 | 194 | 288 ms |
+| `pekko-persistent` | 99.813 | can't tell | 568 | 1.859 ms |
 
 Supervision makes recovery one line, and the rest of the system never notices the crash. But a
 restarted actor starts from scratch: correct state after a crash needs event sourcing, and that
@@ -148,8 +148,8 @@ the caller knows: an exception is a certain failure, a missing answer is a guess
 and a retry after that guess can do a request twice. That is also why `pekko-persistent` is off:
 storing every event made the station slow enough for some answers to miss the 50 ms timeout.
 
-**The simulation itself** gives the same outcome in both models (1.830 and 1.829 of 2.000 trips
-completed at uniform load, 1.360 for both at rush hour); the lines of empty stations lie on top
+**The simulation itself** gives the same outcome in both models (1.889 and 1.890 of 2.000 trips
+completed at uniform load, 1.775 and 1.778 at rush hour); the lines of empty stations lie on top
 of each other:
 
 ![Empty stations](results/charts/1-empty-stations.svg)

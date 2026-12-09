@@ -21,14 +21,14 @@
 <text x="470.0" y="344.0" fill="#666666" font-size="12" text-anchor="middle">1.000.000</text>
 <text x="263.0" y="364.0" fill="#666666" font-size="12" text-anchor="middle">Cyclists riding at the same time (log scale)</text>
 <line x1="56.0" y1="324.0" x2="470.0" y2="324.0" stroke="#b3b3b3" stroke-width="1.0"/>
-<polyline points="56.0,167.5 263.0,166.1 470.0,166.1" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
-<circle cx="56.0" cy="167.5" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
-<circle cx="263.0" cy="166.1" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
-<circle cx="470.0" cy="166.1" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
-<text x="482.0" y="170.1" fill="#191919" font-size="12" text-anchor="start">Pekko actors 1.435 B</text>
-<polyline points="56.0,192.0 263.0,196.2 470.0,199.5" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round" stroke-dasharray="6 4"/>
-<circle cx="56.0" cy="192.0" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
-<circle cx="263.0" cy="196.2" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
-<circle cx="470.0" cy="199.5" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
-<text x="482.0" y="203.5" fill="#191919" font-size="12" text-anchor="start">Virtual threads 1.132 B</text>
+<polyline points="56.0,164.4 263.0,165.7 470.0,165.7" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="56.0" cy="164.4" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="263.0" cy="165.7" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="470.0" cy="165.7" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<text x="482.0" y="169.7" fill="#191919" font-size="12" text-anchor="start">Pekko actors 1.439 B</text>
+<polyline points="56.0,170.6 263.0,186.7 470.0,186.0" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<circle cx="56.0" cy="170.6" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="263.0" cy="186.7" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="470.0" cy="186.0" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<text x="482.0" y="190.0" fill="#191919" font-size="12" text-anchor="start">Virtual threads 1.255 B</text>
 </svg>

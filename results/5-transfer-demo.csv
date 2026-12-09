@@ -1,5 +1,5 @@
 variant,trucks,transfers,completed,bikes_moved,deadlocked,stuck_trucks,retries,brought_back,bikes_on_trucks,audits,audits_off,max_deviation,bikes_before,bikes_after,wall_ms
-vthreads-naive,50,10000,26,120,true,50,0,0,0,0,0,0,100,100,2017.902
-vthreads-ordered,50,10000,10000,33870,false,0,0,0,0,2,0,0,100,100,40.621
-vthreads-trylock,50,10000,10000,31385,false,0,3436,0,0,24,0,0,100,100,49.643
-pekko-two-step,50,10000,10000,19810,false,0,0,89,0,3080,105,100,100,100,63.784
+vthreads-naive,50,10000,14,70,true,50,0,0,0,0,0,0,100,100,2018.888
+vthreads-ordered,50,10000,10000,33550,false,0,0,0,0,12,0,0,100,100,45.996
+vthreads-trylock,50,10000,10000,31435,false,0,3984,0,0,25,0,0,100,100,35.400
+pekko-two-step,50,10000,10000,20100,false,0,0,69,0,5433,116,90,100,100,68.812

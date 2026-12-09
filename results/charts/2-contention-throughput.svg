@@ -12,11 +12,11 @@
 <text x="48.0" y="159.0" fill="#666666" font-size="12" text-anchor="end">75%</text>
 <line x1="56.0" y1="96.0" x2="616.0" y2="96.0" stroke="#e6e6e6" stroke-width="1.0"/>
 <text x="48.0" y="100.0" fill="#666666" font-size="12" text-anchor="end">100%</text>
-<path d="M184.0 332.0 V145.3 Q184.0 141.3 188.0 141.3 H204.0 Q208.0 141.3 208.0 145.3 V332.0 Z" fill="#257de0"/>
-<text x="196.0" y="135.3" fill="#191919" font-size="12" text-anchor="middle">81%</text>
+<path d="M184.0 332.0 V100.0 Q184.0 96.0 188.0 96.0 H204.0 Q208.0 96.0 208.0 100.0 V332.0 Z" fill="#257de0"/>
+<text x="196.0" y="90.0" fill="#191919" font-size="12" text-anchor="middle">112%</text>
 <text x="196.0" y="354.0" fill="#191919" font-size="13" text-anchor="middle">Pekko actors</text>
-<path d="M464.0 332.0 V171.9 Q464.0 167.9 468.0 167.9 H484.0 Q488.0 167.9 488.0 171.9 V332.0 Z" fill="#f47230"/>
-<text x="476.0" y="161.9" fill="#191919" font-size="12" text-anchor="middle">70%</text>
+<path d="M464.0 332.0 V144.7 Q464.0 140.7 468.0 140.7 H484.0 Q488.0 140.7 488.0 144.7 V332.0 Z" fill="#f47230"/>
+<text x="476.0" y="134.7" fill="#191919" font-size="12" text-anchor="middle">81%</text>
 <text x="476.0" y="354.0" fill="#191919" font-size="13" text-anchor="middle">Virtual threads</text>
 <line x1="56.0" y1="96.0" x2="616.0" y2="96.0" stroke="#b3b3b3" stroke-width="1.0" stroke-dasharray="4 4"/>
 <text x="616.0" y="90.0" fill="#666666" font-size="12" text-anchor="end">100% = no slowdown</text>
