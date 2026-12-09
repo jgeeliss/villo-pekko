@@ -3,5 +3,6 @@ target/
 *.iml
 .vscode/
 .DS_Store
-demo.md
+demo_short.md
+demo_long.md
 results/

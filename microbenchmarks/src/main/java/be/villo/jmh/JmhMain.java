@@ -30,9 +30,10 @@ import java.util.Locale;
  * The throughput benchmark (H1, H2) measures a whole system: 1.000 workers, 100 stations. JMH
  * measures one operation, in isolation, so it can say why those numbers come out as they do.
  *
- * RentBenchmark runs with 1, 4 and 16 threads on one shared station. Every run has JMH's GC
- * profiler attached, which reports the bytes allocated per operation. Each benchmark runs in fresh
- * JVMs (forks), so one benchmark's JIT state cannot leak into the next.
+ * RentBenchmark runs with 1, 4 and 16 threads on one shared station; StartBenchmark (starting
+ * one virtual thread vs. one actor) with 1. Every run has JMH's GC profiler attached, which
+ * reports the bytes allocated per operation. Each benchmark runs in fresh JVMs (forks), so one
+ * benchmark's JIT state cannot leak into the next.
  */
 public final class JmhMain {
 
@@ -60,6 +61,8 @@ public final class JmhMain {
         for (int threads : THREADS) {
             rows.addAll(run(RentBenchmark.class, threads, quick));
         }
+        // Starting entities: one thread is enough, the question is the cost of one start.
+        rows.addAll(run(StartBenchmark.class, 1, quick));
         writeCsv(rows);
         printTable(rows);
     }
