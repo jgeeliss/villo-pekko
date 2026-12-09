@@ -29,6 +29,10 @@ import java.util.function.DoubleUnaryOperator;
  *   - tail-latency.svg: p99 latency, uniform load and rush hour (H2), from the same file
  *   - sweep-ratio.svg: how many times faster virtual threads are, per share of returns to the
  *     hot spots (H2), from contention-sweep.csv
+ *   - scaling-memory.svg: heap per riding cyclist, 10.000 to 1.000.000 cyclists (H3), from
+ *     scaling-summary.csv
+ *   - empty-stations.svg: empty stations per simulated minute, both models, uniform load and
+ *     rush hour, from simulation-snapshots.csv
  *
  * Pekko is always blue and solid, virtual threads always orange (and dashed in line charts, so
  * lines on top of each other stay visible). Coordinates in the SVG use a dot
@@ -71,6 +75,16 @@ final class Charts {
         if (Files.exists(sweep)) {
             write(OUT.resolve("sweep-ratio.svg"), sweepRatio(read(sweep)));
             written.add("sweep-ratio.svg");
+        }
+        Path scaling = BenchmarkMain.RESULTS.resolve("scaling-summary.csv");
+        if (Files.exists(scaling)) {
+            write(OUT.resolve("scaling-memory.svg"), scalingMemory(read(scaling)));
+            written.add("scaling-memory.svg");
+        }
+        Path snapshots = BenchmarkMain.RESULTS.resolve("simulation-snapshots.csv");
+        if (Files.exists(snapshots)) {
+            write(OUT.resolve("empty-stations.svg"), emptyStations(read(snapshots)));
+            written.add("empty-stations.svg");
         }
         System.out.println(written.isEmpty()
                 ? "No CSV files in " + BenchmarkMain.RESULTS + ": run the benchmarks first"
@@ -312,6 +326,116 @@ final class Charts {
                     String.format(Numbers.FORMAT, "%.1fx", raw.getLast()[1]), TEXT, 12, "end");
         }
         svg.text((outerLeft + outerRight) / 2, bottom + 42, "Share of returns that go to the hot-spot stations",
+                TEXT_2, 12, "middle");
+        return svg.done();
+    }
+
+    // ---- scaling-memory.svg: bytes per riding cyclist, one line per model, log x ----
+
+    /**
+     * The extra heap while all cyclists ride, divided by the number of cyclists. The x axis is
+     * logarithmic: 10.000, 100.000 and 1.000.000 are equally far apart.
+     */
+    static String scalingMemory(List<Map<String, String>> rows) {
+        int w = 640;
+        int h = 380;
+        Svg svg = new Svg(w, h);
+        svg.title("Memory per riding cyclist",
+                "Extra heap while all cyclists ride at once, divided by the number of cyclists (lower is better)");
+        svg.legend(56, 74, true);
+
+        double left = 56;
+        double right = w - 170; // room for the labels on the right
+        double top = 104;
+        double bottom = h - 56;
+        List<Integer> sizes = rows.stream().map(r -> (int) num(r, "cyclists")).distinct().sorted().toList();
+        double max = rows.stream().mapToDouble(r -> num(r, "median_bytes_per_cyclist")).max().orElse(1);
+        double step = niceStep(max, 4);
+        double yMax = Math.ceil(max * 1.1 / step) * step; // some room above the highest point
+        DoubleUnaryOperator y = v -> bottom - (v / yMax) * (bottom - top);
+        double minLog = Math.log10(sizes.getFirst());
+        double maxLog = Math.log10(sizes.getLast());
+        DoubleUnaryOperator x = n -> left + (maxLog == minLog ? 0.5
+                : (Math.log10(n) - minLog) / (maxLog - minLog)) * (right - left);
+
+        for (double t = 0; t <= yMax + 1e-9; t += step) {
+            svg.gridY(left, right, y.applyAsDouble(t), tick(t, step) + (t == 0 ? "" : " B"));
+        }
+        for (int n : sizes) {
+            svg.text(x.applyAsDouble(n), bottom + 20, String.format(Numbers.FORMAT, "%,d", n), TEXT_2, 12, "middle");
+        }
+        svg.text((left + right) / 2, bottom + 40, "Cyclists riding at the same time (log scale)", TEXT_2, 12, "middle");
+        svg.line(left, bottom, right, bottom, AXIS, 1);
+
+        for (String model : MODELS) {
+            List<double[]> raw = rows.stream().filter(r -> r.get("model").equals(model))
+                    .map(r -> new double[]{num(r, "cyclists"), num(r, "median_bytes_per_cyclist")})
+                    .sorted(Comparator.comparingDouble(p -> p[0])).toList();
+            if (raw.isEmpty()) {
+                continue;
+            }
+            List<double[]> pixels = raw.stream()
+                    .map(p -> new double[]{x.applyAsDouble(p[0]), y.applyAsDouble(p[1])}).toList();
+            svg.polyline(pixels, color(model), dashed(model));
+            pixels.forEach(p -> svg.marker(p[0], p[1], color(model)));
+            svg.text(pixels.getLast()[0] + 12, pixels.getLast()[1] + 4,
+                    label(model) + String.format(Numbers.FORMAT, " %,.0f B", raw.getLast()[1]), TEXT, 12, "start");
+        }
+        return svg.done();
+    }
+
+    // ---- empty-stations.svg: empty stations per simulated minute, one panel per scenario ----
+
+    /**
+     * Both simulations replay the same trips with the same rules, so their lines should lie on
+     * top of each other: a check that the two versions really do the same thing.
+     */
+    static String emptyStations(List<Map<String, String>> rows) {
+        int w = 720;
+        int h = 380;
+        Svg svg = new Svg(w, h);
+        svg.title("Empty stations during the simulated morning",
+                "Both versions replay the same trips with the same rules, so their lines should overlap");
+        svg.legend(56, 74, true);
+
+        double top = 120;
+        double bottom = h - 56;
+        double max = rows.stream().mapToDouble(r -> num(r, "empty")).max().orElse(1);
+        double step = niceStep(max, 5);
+        double yMax = Math.ceil(max / step) * step;
+        double maxMinute = rows.stream().mapToDouble(r -> num(r, "sim_minute")).max().orElse(1);
+        DoubleUnaryOperator y = v -> bottom - (v / yMax) * (bottom - top);
+
+        // Both panels share the y axis and the time axis, so they can be compared directly.
+        List<String> scenarios = List.of("UNIFORM", "RUSH_HOUR");
+        double panelGap = 40;
+        double outerLeft = 56;
+        double outerRight = w - 24;
+        double panelW = (outerRight - outerLeft - panelGap) / 2;
+        for (int s = 0; s < scenarios.size(); s++) {
+            String scenario = scenarios.get(s);
+            double left = outerLeft + s * (panelW + panelGap);
+            double right = left + panelW;
+            DoubleUnaryOperator x = m -> left + (m / maxMinute) * (right - left);
+            svg.text(left, top - 14, scenarioLabel(scenario), TEXT, 13, "start");
+            for (double t = 0; t <= yMax + 1e-9; t += step) {
+                svg.gridY(left, right, y.applyAsDouble(t), s == 0 ? tick(t, step) : null);
+            }
+            for (int minute = 0; minute <= maxMinute; minute += 60) {
+                svg.text(x.applyAsDouble(minute), bottom + 20, minute / 60 + " h", TEXT_2, 12, "middle");
+            }
+            svg.line(left, bottom, right, bottom, AXIS, 1);
+            for (String model : MODELS) {
+                List<double[]> pixels = rows.stream()
+                        .filter(r -> r.get("scenario").equals(scenario) && r.get("model").equals(model))
+                        .map(r -> new double[]{x.applyAsDouble(num(r, "sim_minute")), y.applyAsDouble(num(r, "empty"))})
+                        .sorted(Comparator.comparingDouble(p -> p[0])).toList();
+                if (!pixels.isEmpty()) {
+                    svg.polyline(pixels, color(model), dashed(model));
+                }
+            }
+        }
+        svg.text((outerLeft + outerRight) / 2, bottom + 40, "Simulated time since the start of the morning",
                 TEXT_2, 12, "middle");
         return svg.done();
     }
