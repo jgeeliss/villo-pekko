@@ -58,6 +58,15 @@ import java.util.function.BooleanSupplier;
  * its retry does it a second time: a crashed rent takes two bikes, a crashed return docks two.
  * The Station keeps that wrong count; nothing throws it away.
  *
+ * Virtual threads, durable: the same idea as pekko-persistent, without actors. Under its lock the
+ * station changes its Station, then appends the event (rented, returned) to its log; the crash
+ * comes in between. On a crash the station rebuilds itself from the log: a fresh Station with the
+ * start count, every logged event applied again. The half-done change never reached the log, so
+ * it is gone, and the cyclist's retry does it once. The log is a plain list in memory: far
+ * cheaper than Pekko's journal (an actor that every event travels through), so the speed
+ * difference says more about the log than about the model. With a database both would pay a
+ * write per change.
+ *
  * With Pekko the crash comes in front of the actor, before the change. Halfway would make no
  * difference there: a stopped station is gone anyway, a restart throws its state away, and a
  * persistent station never stored the half-done change as an event.
@@ -162,12 +171,35 @@ final class FaultDemo {
         }
     }
 
+    /** How the virtual-thread cyclists handle a crash, and what kind of station they use. */
+    private enum Handling {
+        /** No try/catch: a crash ends the cyclist. */
+        UNCAUGHT("vthreads-uncaught"),
+        /** try/catch and retry. */
+        RETRY("vthreads-retry"),
+        /** try/catch and retry, with a DurableLockedStation. */
+        DURABLE("vthreads-durable");
+
+        final String variant;
+
+        Handling(String variant) {
+            this.variant = variant;
+        }
+    }
+
+    /** What a cyclist can do with a virtual-thread station, whichever kind it is. */
+    private interface LockedStationWithFault {
+        boolean tryRent();
+        boolean tryReturn();
+        int bikes();
+    }
+
     /**
      * LockedStation with the fault injected inside the lock, after the change. synchronized
      * releases the lock when the method throws too, so a crash never leaves the station locked;
      * it does leave the change made.
      */
-    private static final class FaultyLockedStation {
+    private static final class FaultyLockedStation implements LockedStationWithFault {
         private final Station station;
         private final Faults faults;
 
@@ -176,16 +208,94 @@ final class FaultDemo {
             this.faults = faults;
         }
 
-        synchronized boolean tryRent() {
+        @Override
+        public synchronized boolean tryRent() {
             boolean rented = station.tryRent();
             faults.maybeFail(station.id());
             return rented;
         }
 
-        synchronized boolean tryReturn() {
+        @Override
+        public synchronized boolean tryReturn() {
             boolean docked = station.tryReturn();
             faults.maybeFail(station.id());
             return docked;
+        }
+
+        @Override
+        public synchronized int bikes() {
+            return station.bikes();
+        }
+    }
+
+    /**
+     * A station that logs every change, and rebuilds itself from that log after a crash: event
+     * sourcing with a lock instead of an actor. The crash comes after the change, before the log.
+     */
+    private static final class DurableLockedStation implements LockedStationWithFault {
+        private enum Event { RENTED, RETURNED }
+
+        private final String id;
+        private final int capacity;
+        private final int startBikes;
+        private final Faults faults;
+        private final List<Event> log = new ArrayList<>();
+        private Station station;
+
+        DurableLockedStation(Station start, Faults faults) {
+            this.id = start.id();
+            this.capacity = start.capacity();
+            this.startBikes = start.bikes();
+            this.faults = faults;
+            this.station = fresh();
+        }
+
+        @Override
+        public synchronized boolean tryRent() {
+            boolean rented = station.tryRent();
+            crashOrLog(rented, Event.RENTED);
+            return rented;
+        }
+
+        @Override
+        public synchronized boolean tryReturn() {
+            boolean docked = station.tryReturn();
+            crashOrLog(docked, Event.RETURNED);
+            return docked;
+        }
+
+        @Override
+        public synchronized int bikes() {
+            return station.bikes();
+        }
+
+        /**
+         * The crash comes between the change and the log. Then the station rebuilds itself before
+         * the exception goes on to the cyclist: a fresh Station, with every logged event applied
+         * again. Only a change that really happened (changed true) is logged.
+         */
+        private void crashOrLog(boolean changed, Event event) {
+            try {
+                faults.maybeFail(id);
+            } catch (StationFailure e) {
+                station = fresh();
+                for (Event logged : log) {
+                    if (logged == Event.RENTED) {
+                        station.tryRent();
+                    } else {
+                        station.tryReturn();
+                    }
+                }
+                throw e;
+            }
+            if (changed) {
+                log.add(event);
+            }
+        }
+
+        /** The station as it was at the start, before any event. */
+        private Station fresh() {
+            return new Station(id, id, 0, 0, capacity, startBikes);
         }
     }
 
@@ -215,8 +325,9 @@ final class FaultDemo {
     static void run() throws InterruptedException {
         System.out.printf(Numbers.FORMAT, "Faults: %d stations, %,d cyclists x %d trips, station %s crashes on every %d-th operation%n",
                 STATIONS, CYCLISTS, TRIPS_PER_CYCLIST, FAULTY_STATION, CRASH_EVERY);
-        log(virtualThreads(false));
-        log(virtualThreads(true));
+        for (Handling handling : Handling.values()) {
+            log(virtualThreads(handling));
+        }
         for (Recovery recovery : Recovery.values()) {
             log(pekko(recovery));
         }
@@ -228,11 +339,14 @@ final class FaultDemo {
      * Every cyclist on its own virtual thread, doing its trips one by one. With retry, every
      * station call is wrapped in a try/catch; without, a crash ends the cyclist.
      */
-    private static Result virtualThreads(boolean retry) throws InterruptedException {
+    private static Result virtualThreads(Handling handling) throws InterruptedException {
         List<Station> stationList = stations();
         Faults faults = new Faults();
-        Map<String, FaultyLockedStation> stations = new HashMap<>();
-        stationList.forEach(s -> stations.put(s.id(), new FaultyLockedStation(s, faults)));
+        boolean retry = handling != Handling.UNCAUGHT;
+        Map<String, LockedStationWithFault> stations = new HashMap<>();
+        stationList.forEach(s -> stations.put(s.id(), handling == Handling.DURABLE
+                ? new DurableLockedStation(s, faults)
+                : new FaultyLockedStation(s, faults)));
         int bikesBefore = bikesIn(stationList);
 
         AtomicInteger completed = new AtomicInteger();
@@ -247,9 +361,9 @@ final class FaultDemo {
                 executor.submit(() -> {
                     try {
                         for (Trip trip : plan) {
-                            FaultyLockedStation origin = stations.get(trip.originId());
-                            FaultyLockedStation destination = stations.get(trip.destinationId());
-                            FaultyLockedStation other = stations.get(fallback(trip.destinationId()));
+                            LockedStationWithFault origin = stations.get(trip.originId());
+                            LockedStationWithFault destination = stations.get(trip.destinationId());
+                            LockedStationWithFault other = stations.get(fallback(trip.destinationId()));
                             if (!call(origin::tryRent, retry, caught)) {
                                 givenUp.incrementAndGet(); // no bike, so nothing to return
                             } else if (call(destination::tryReturn, retry, caught)) {
@@ -270,9 +384,12 @@ final class FaultDemo {
             }
         }
         long wall = System.nanoTime() - start;
-        return new Result(retry ? "vthreads-retry" : "vthreads-uncaught", faults.crashes.get(), completed.get(),
-                returnedElsewhere.get(), caught.get(), retry ? caught.get() : 0, givenUp.get(), deadCyclists.get(), 0,
-                false, bikesBefore - bikesIn(stationList), wall);
+        // A durable station replaces its Station when it rebuilds, so ask the stations, not stationList.
+        int bikesAfter = stations.values().stream().mapToInt(LockedStationWithFault::bikes).sum();
+        // Only RETRY repeats changes: a durable station threw the half-done one away first.
+        int doubled = handling == Handling.RETRY ? caught.get() : 0;
+        return new Result(handling.variant, faults.crashes.get(), completed.get(), returnedElsewhere.get(),
+                caught.get(), doubled, givenUp.get(), deadCyclists.get(), 0, false, bikesBefore - bikesAfter, wall);
     }
 
     /**
