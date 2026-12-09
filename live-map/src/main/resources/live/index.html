@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Villo live map</title>
+    <!-- Leaflet draws the map; the tiles come from OpenStreetMap. -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <style>
+        html, body { margin: 0; height: 100%; font: 14px system-ui, sans-serif; }
+        body { display: flex; flex-direction: column; }
+        header { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; padding: 8px 16px;
+                 background: #1f2933; color: #f5f7fa; }
+        header h1 { font-size: 16px; margin: 0; }
+        #stats { font-variant-numeric: tabular-nums; }
+        #map { flex: 1; }
+        .legend { background: white; padding: 6px 10px; border-radius: 4px; line-height: 1.6; }
+        .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
+    </style>
+</head>
+<body>
+<header>
+    <h1>Villo live map (Pekko)</h1>
+    <span id="stats"></span>
+</header>
+<div id="map"></div>
+<script>
+    const map = L.map('map').setView([50.8467, 4.3525], 13);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 18, attribution: '&copy; OpenStreetMap contributors'
+    }).addTo(map);
+
+    // Red: empty, blue: full, green in between (lighter = fewer bikes).
+    function colour(bikes, capacity) {
+        if (bikes === 0) return '#d64545';
+        if (bikes === capacity) return '#2f6fde';
+        const light = 75 - Math.round(45 * bikes / capacity);
+        return `hsl(140, 60%, ${light}%)`;
+    }
+
+    const legend = L.control({position: 'bottomright'});
+    legend.onAdd = () => {
+        const div = L.DomUtil.create('div', 'legend');
+        div.innerHTML = `<span class="dot" style="background:#d64545"></span>empty<br>
+            <span class="dot" style="background:hsl(140,60%,50%)"></span>bikes and docks<br>
+            <span class="dot" style="background:#2f6fde"></span>full`;
+        return div;
+    };
+    legend.addTo(map);
+
+    // One circle per station, bigger for more docks.
+    fetch('/stations').then(r => r.json()).then(list => {
+        for (const s of list) {
+            L.circleMarker([s.lat, s.lon], {
+                radius: 4 + s.capacity / 5, weight: 1, color: '#323f4b', fillOpacity: 0.9,
+                fillColor: colour(s.bikes, s.capacity)
+            }).addTo(map).bindPopup(`<b>${s.id}</b><br>${s.bikes} of ${s.capacity} bikes`);
+        }
+        const empty = list.filter(s => s.bikes === 0).length;
+        const full = list.filter(s => s.bikes === s.capacity).length;
+        document.getElementById('stats').textContent = `${list.length} stations | empty ${empty}, full ${full}`;
+    });
+</script>
+</body>
+</html>
