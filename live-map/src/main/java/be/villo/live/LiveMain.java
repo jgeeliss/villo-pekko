@@ -25,6 +25,7 @@ import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import static org.apache.pekko.http.javadsl.server.Directives.*;
@@ -45,6 +46,7 @@ import static org.apache.pekko.http.javadsl.server.PathMatchers.segment;
  *       GET  /stations             where the stations are, their names and first bike counts, as JSON
  *       GET  /live                 the WebSocket with the state, as JSON, 4 times a second
  *       POST /scenario/UNIFORM     start uniform trips from now on; RUSH_HOUR: rush-hour trips
+ *       POST /stations/1/crash     make station 1 crash once
  *
  * A POST only tells the actor (tell) and answers 202 Accepted at once: the change shows on the
  * map a moment later, with the next state.
@@ -64,6 +66,7 @@ public class LiveMain {
         // Made now, before LiveCity hands the Stations to their actors: from then on only the
         // actors may read them.
         String stationsJson = stationsJson(stations);
+        Set<String> stationIds = stations.stream().map(Station::id).collect(Collectors.toSet());
 
         LoggerFactory.getILoggerFactory(); // see sim-pekko's Main
         // The ActorSystem is also the ActorRef of its guardian: system.tell(...) goes to LiveCity.
@@ -104,6 +107,13 @@ public class LiveMain {
                     }
                     system.tell(new LiveCity.SetScenario(Scenario.valueOf(name)));
                     return complete(StatusCodes.ACCEPTED);
+                })),
+                path(segment("stations").slash(segment()).slash("crash"), id -> post(() -> {
+                    if (!stationIds.contains(id)) {
+                        return complete(StatusCodes.NOT_FOUND);
+                    }
+                    system.tell(new LiveCity.Crash(id));
+                    return complete(StatusCodes.ACCEPTED);
                 })));
 
         // bind does not block: it returns a CompletionStage. The JVM keeps running because the
@@ -138,8 +148,8 @@ public class LiveMain {
                 .collect(Collectors.joining(",", "{", "}"));
         return String.format(Locale.ROOT,
                 "{\"time\":\"%dh%02dm\",\"scenario\":\"%s\",\"riding\":%d,\"completed\":%d,\"rerouted\":%d,"
-                        + "\"noBike\":%d,\"noDock\":%d,\"bikes\":%s}",
+                        + "\"noBike\":%d,\"noDock\":%d,\"crashes\":%d,\"bikes\":%s}",
                 s.simTime().toHours(), s.simTime().toMinutesPart(), s.scenario(), s.riding(), s.completed(),
-                s.rerouted(), s.noBike(), s.noDock(), bikes);
+                s.rerouted(), s.noBike(), s.noDock(), s.crashes(), bikes);
     }
 }

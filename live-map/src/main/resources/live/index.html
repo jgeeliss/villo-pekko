@@ -58,7 +58,8 @@
         const div = L.DomUtil.create('div', 'legend');
         div.innerHTML = `<span class="dot" style="background:#d64545"></span>empty<br>
             <span class="dot" style="background:hsl(140,60%,50%)"></span>bikes and docks<br>
-            <span class="dot" style="background:#2f6fde"></span>full`;
+            <span class="dot" style="background:#2f6fde"></span>full<br>
+            click a station to crash it`;
         return div;
     };
     legend.addTo(map);
@@ -86,7 +87,13 @@
         const div = document.createElement('div');
         const name = document.createElement('b');
         name.textContent = `${id} ${s.name}`;
-        div.append(name, document.createElement('br'), `${s.bikes} of ${s.capacity} bikes`);
+        div.append(name, document.createElement('br'), `${s.bikes} of ${s.capacity} bikes`,
+            document.createElement('br'), document.createElement('br'));
+        const crash = document.createElement('button');
+        crash.textContent = 'Crash this station';
+        crash.onclick = () => fetch(`/stations/${encodeURIComponent(id)}/crash`, {method: 'POST'})
+            .then(() => map.closePopup());
+        div.appendChild(crash);
         return div;
     }
 
@@ -109,7 +116,7 @@
             `${state.time} | riding ${nf.format(state.riding)}`
             + ` | completed ${nf.format(state.completed)} (${nf.format(state.rerouted)} rerouted)`
             + ` | no bike ${nf.format(state.noBike)} | no dock ${nf.format(state.noDock)}`
-            + ` | empty ${empty}, full ${full}`;
+            + ` | empty ${empty}, full ${full} | crashes ${state.crashes}`;
         for (const scenario of ['UNIFORM', 'RUSH_HOUR']) {
             document.getElementById(scenario).classList.toggle('active', state.scenario === scenario);
         }
