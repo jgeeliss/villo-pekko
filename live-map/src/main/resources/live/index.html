@@ -21,6 +21,9 @@
         #map { flex: 1; }
         .legend { background: white; padding: 6px 10px; border-radius: 4px; line-height: 1.6; }
         .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
+        /* A crashed station: its ring pulses a few times. */
+        .crashed { animation: crash 0.3s ease-in-out 8 alternate; }
+        @keyframes crash { from { stroke-width: 2; } to { stroke-width: 12; } }
     </style>
 </head>
 <body>
@@ -74,7 +77,8 @@
                 fillColor: colour(s.bikes, s.capacity)
             }).addTo(map);
             marker.bindPopup(() => popup(s.id));
-            stations[s.id] = {marker, name: s.name, capacity: s.capacity, bikes: s.bikes};
+            // start: the start count, which a crashed station goes back to.
+            stations[s.id] = {marker, name: s.name, capacity: s.capacity, bikes: s.bikes, start: s.bikes};
         }
         map.fitBounds(L.featureGroup(Object.values(stations).map(s => s.marker)).getBounds(), {padding: [20, 20]});
         connect();
@@ -92,7 +96,10 @@
         const crash = document.createElement('button');
         crash.textContent = 'Crash this station';
         crash.onclick = () => fetch(`/stations/${encodeURIComponent(id)}/crash`, {method: 'POST'})
-            .then(() => map.closePopup());
+            .then(() => {
+                map.closePopup();
+                crashed(id);
+            });
         div.appendChild(crash);
         return div;
     }
@@ -100,6 +107,26 @@
     // A button only asks the server; it lights up when a state with that scenario comes back.
     for (const scenario of ['UNIFORM', 'RUSH_HOUR']) {
         document.getElementById(scenario).onclick = () => fetch(`/scenario/${scenario}`, {method: 'POST'});
+    }
+
+    // Feedback for a crash: the ring turns black and pulses, then a label shows the bike count
+    // before the crash, after the restart, and the start count it went back to. The label waits
+    // a second: the counts on the page come from the previous round of questions to the
+    // stations, so the first state after the crash can still show the old count.
+    function crashed(id) {
+        const s = stations[id];
+        const before = s.bikes;
+        s.marker.setStyle({color: '#111111', weight: 3});
+        s.marker.getElement().classList.add('crashed');
+        setTimeout(() => {
+            s.marker.bindTooltip(`crashed and restarted: ${before} → ${s.bikes} bikes (start count: ${s.start})`,
+                {permanent: true, direction: 'top'}).openTooltip();
+            setTimeout(() => {
+                s.marker.unbindTooltip();
+                s.marker.getElement().classList.remove('crashed');
+                s.marker.setStyle({color: '#323f4b', weight: 1});
+            }, 4000);
+        }, 1000);
     }
 
     function show(state) {

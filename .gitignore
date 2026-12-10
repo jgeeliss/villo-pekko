@@ -3,5 +3,4 @@ target/
 *.iml
 .vscode/
 .DS_Store
-demo_short.md
-demo_long.md
+demo*

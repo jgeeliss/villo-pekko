@@ -249,9 +249,9 @@ public class LiveCity extends AbstractBehavior<LiveCity.Command> {
      * everything else goes on to the StationActor. The supervisor then restarts the station.
      *
      * Restarting runs Behaviors.setup again, so the station starts over with a new Station with
-     * the bikes it had at the very start: whatever happened since is gone. On the map the station
-     * jumps back to its first count. That is H5 in one click: supervision makes the actor run
-     * again, but not with the right state.
+     * its start count, the bikes it had when the city started: whatever happened since is gone.
+     * On the map the station jumps back to its start count. That is H5 in one click: supervision
+     * makes the actor run again, but not with the right state.
      */
     private static Behavior<Object> crashable(Station first) {
         // Read once, here: the station actor never gets this Station itself, only copies.
