@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -173,12 +174,20 @@ final class Charts {
         svg.title("Throughput kept at rush hour",
                 "Rush-hour throughput as a share of the same model's uniform-load throughput (higher is better)");
 
+        double[] kept = MODELS.stream()
+                .mapToDouble(model -> 100 * value(rows, model, "RUSH_HOUR", "median_ops_per_s")
+                        / value(rows, model, "UNIFORM", "median_ops_per_s"))
+                .toArray();
+        // The axis goes up to at least 100%. A model that is faster at rush hour than at uniform
+        // load (Pekko can be) raises it to the next 25%, so no bar is cut off.
+        double max = Math.max(100, Math.ceil(Arrays.stream(kept).max().orElse(100) / 25) * 25);
+
         double left = 56;
         double right = w - 24;
         double top = 96;
         double bottom = h - 48;
-        DoubleUnaryOperator y = v -> bottom - (v / 100) * (bottom - top);
-        for (int t = 0; t <= 100; t += 25) {
+        DoubleUnaryOperator y = v -> bottom - (v / max) * (bottom - top);
+        for (int t = 0; t <= max; t += 25) {
             svg.gridY(left, right, y.applyAsDouble(t), t + "%");
         }
 
@@ -186,13 +195,10 @@ final class Charts {
         double barW = 24;
         for (int m = 0; m < MODELS.size(); m++) {
             String model = MODELS.get(m);
-            double kept = 100 * value(rows, model, "RUSH_HOUR", "median_ops_per_s")
-                    / value(rows, model, "UNIFORM", "median_ops_per_s");
             double cx = left + band * (m + 0.5);
-            // Above 100% the bar would leave the plot: cap it, the label still says the number.
-            double barTop = y.applyAsDouble(Math.min(kept, 100));
+            double barTop = y.applyAsDouble(kept[m]);
             svg.bar(cx - barW / 2, barTop, barW, bottom, color(model));
-            svg.text(cx, barTop - 6, String.format(Numbers.FORMAT, "%.0f%%", kept), TEXT, 12, "middle");
+            svg.text(cx, barTop - 6, String.format(Numbers.FORMAT, "%.0f%%", kept[m]), TEXT, 12, "middle");
             svg.text(cx, bottom + 22, label(model), TEXT, 13, "middle");
         }
         svg.line(left, y.applyAsDouble(100), right, y.applyAsDouble(100), AXIS, 1, "4 4");

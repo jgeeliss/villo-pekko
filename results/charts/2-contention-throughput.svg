@@ -4,21 +4,23 @@
 <text x="24.0" y="54.0" fill="#666666" font-size="13" text-anchor="start">Rush-hour throughput as a share of the same model's uniform-load throughput (higher is better)</text>
 <line x1="56.0" y1="332.0" x2="616.0" y2="332.0" stroke="#e6e6e6" stroke-width="1.0"/>
 <text x="48.0" y="336.0" fill="#666666" font-size="12" text-anchor="end">0%</text>
-<line x1="56.0" y1="273.0" x2="616.0" y2="273.0" stroke="#e6e6e6" stroke-width="1.0"/>
-<text x="48.0" y="277.0" fill="#666666" font-size="12" text-anchor="end">25%</text>
-<line x1="56.0" y1="214.0" x2="616.0" y2="214.0" stroke="#e6e6e6" stroke-width="1.0"/>
-<text x="48.0" y="218.0" fill="#666666" font-size="12" text-anchor="end">50%</text>
-<line x1="56.0" y1="155.0" x2="616.0" y2="155.0" stroke="#e6e6e6" stroke-width="1.0"/>
-<text x="48.0" y="159.0" fill="#666666" font-size="12" text-anchor="end">75%</text>
+<line x1="56.0" y1="284.8" x2="616.0" y2="284.8" stroke="#e6e6e6" stroke-width="1.0"/>
+<text x="48.0" y="288.8" fill="#666666" font-size="12" text-anchor="end">25%</text>
+<line x1="56.0" y1="237.6" x2="616.0" y2="237.6" stroke="#e6e6e6" stroke-width="1.0"/>
+<text x="48.0" y="241.6" fill="#666666" font-size="12" text-anchor="end">50%</text>
+<line x1="56.0" y1="190.4" x2="616.0" y2="190.4" stroke="#e6e6e6" stroke-width="1.0"/>
+<text x="48.0" y="194.4" fill="#666666" font-size="12" text-anchor="end">75%</text>
+<line x1="56.0" y1="143.2" x2="616.0" y2="143.2" stroke="#e6e6e6" stroke-width="1.0"/>
+<text x="48.0" y="147.2" fill="#666666" font-size="12" text-anchor="end">100%</text>
 <line x1="56.0" y1="96.0" x2="616.0" y2="96.0" stroke="#e6e6e6" stroke-width="1.0"/>
-<text x="48.0" y="100.0" fill="#666666" font-size="12" text-anchor="end">100%</text>
-<path d="M184.0 332.0 V100.0 Q184.0 96.0 188.0 96.0 H204.0 Q208.0 96.0 208.0 100.0 V332.0 Z" fill="#257de0"/>
-<text x="196.0" y="90.0" fill="#191919" font-size="12" text-anchor="middle">112%</text>
+<text x="48.0" y="100.0" fill="#666666" font-size="12" text-anchor="end">125%</text>
+<path d="M184.0 332.0 V124.8 Q184.0 120.8 188.0 120.8 H204.0 Q208.0 120.8 208.0 124.8 V332.0 Z" fill="#257de0"/>
+<text x="196.0" y="114.8" fill="#191919" font-size="12" text-anchor="middle">112%</text>
 <text x="196.0" y="354.0" fill="#191919" font-size="13" text-anchor="middle">Pekko actors</text>
-<path d="M464.0 332.0 V144.7 Q464.0 140.7 468.0 140.7 H484.0 Q488.0 140.7 488.0 144.7 V332.0 Z" fill="#f47230"/>
-<text x="476.0" y="134.7" fill="#191919" font-size="12" text-anchor="middle">81%</text>
+<path d="M464.0 332.0 V182.9 Q464.0 178.9 468.0 178.9 H484.0 Q488.0 178.9 488.0 182.9 V332.0 Z" fill="#f47230"/>
+<text x="476.0" y="172.9" fill="#191919" font-size="12" text-anchor="middle">81%</text>
 <text x="476.0" y="354.0" fill="#191919" font-size="13" text-anchor="middle">Virtual threads</text>
-<line x1="56.0" y1="96.0" x2="616.0" y2="96.0" stroke="#b3b3b3" stroke-width="1.0" stroke-dasharray="4 4"/>
-<text x="616.0" y="90.0" fill="#666666" font-size="12" text-anchor="end">100% = no slowdown</text>
+<line x1="56.0" y1="143.2" x2="616.0" y2="143.2" stroke="#b3b3b3" stroke-width="1.0" stroke-dasharray="4 4"/>
+<text x="616.0" y="137.2" fill="#666666" font-size="12" text-anchor="end">100% = no slowdown</text>
 <line x1="56.0" y1="332.0" x2="616.0" y2="332.0" stroke="#b3b3b3" stroke-width="1.0"/>
 </svg>
