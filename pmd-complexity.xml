@@ -1,0 +1,31 @@
+<?xml version="1.0"?>
+<!-- Code complexity of the two simulations: mvn -pl sim-pekko,sim-vthreads pmd:pmd
+     Every threshold is 1, so PMD reports a value for every method and class instead of only
+     the ones over a limit. The report lands in each module's target/pmd.xml. -->
+<ruleset name="Complexity"
+         xmlns="http://pmd.sourceforge.net/ruleset/2.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://pmd.sourceforge.net/ruleset/2.0.0 https://pmd.sourceforge.io/ruleset_2_0_0.xsd">
+    <description>Cognitive and cyclomatic complexity, and statement counts</description>
+
+    <!-- How hard a method is to follow: +1 per branch or loop, more when nested. -->
+    <rule ref="category/java/design.xml/CognitiveComplexity">
+        <properties>
+            <property name="reportLevel" value="1"/>
+        </properties>
+    </rule>
+    <!-- How many paths run through a method: 1 + one per branch. -->
+    <rule ref="category/java/design.xml/CyclomaticComplexity">
+        <properties>
+            <property name="methodReportLevel" value="1"/>
+            <property name="classReportLevel" value="1"/>
+        </properties>
+    </rule>
+    <!-- Statements, without comments, blank lines or braces. -->
+    <rule ref="category/java/design.xml/NcssCount">
+        <properties>
+            <property name="methodReportLevel" value="1"/>
+            <property name="classReportLevel" value="1"/>
+        </properties>
+    </rule>
+</ruleset>

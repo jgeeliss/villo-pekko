@@ -127,6 +127,32 @@
                     <artifactId>exec-maven-plugin</artifactId>
                     <version>3.5.0</version>
                 </plugin>
+                <!-- Measures code complexity: mvn -pl sim-pekko,sim-vthreads pmd:pmd (see pmd-complexity.xml) -->
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-pmd-plugin</artifactId>
+                    <version>3.28.0</version>
+                    <!-- A newer PMD than the plugin's own: that one can't read JDK 27's class files. -->
+                    <dependencies>
+                        <dependency>
+                            <groupId>net.sourceforge.pmd</groupId>
+                            <artifactId>pmd-java</artifactId>
+                            <version>7.30.0</version>
+                        </dependency>
+                        <dependency>
+                            <groupId>net.sourceforge.pmd</groupId>
+                            <artifactId>pmd-core</artifactId>
+                            <version>7.30.0</version>
+                        </dependency>
+                    </dependencies>
+                    <configuration>
+                        <rulesets>
+                            <ruleset>${maven.multiModuleProjectDirectory}/pmd-complexity.xml</ruleset>
+                        </rulesets>
+                        <targetJdk>${maven.compiler.release}</targetJdk>
+                        <linkXRef>false</linkXRef>
+                    </configuration>
+                </plugin>
             </plugins>
         </pluginManagement>
     </build>

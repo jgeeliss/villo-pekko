@@ -159,6 +159,33 @@ of each other:
 around: 25 to 50% less throughput in the contention sweep, and a p99 of about 1,8 ms instead of
 2 µs. A microbenchmark says what it measured, nothing more. (Why: see `LockedStation`.)
 
+**Code complexity.** The same simulation, the same rules, measured with PMD
+(`pmd-complexity.xml`); `PersistentStationActor` is left out, it has no counterpart in
+`sim-vthreads`. Lines: code without comments and blank lines. Cognitive complexity: how hard
+the code is to follow, +1 per branch or loop and more when nested, summed over all methods.
+
+| Part | Pekko | Lines | Virtual threads | Lines |
+|---|---|---|---|---|
+| Station | `StationActor` | 71 | `LockedStation` | 20 |
+| One trip | `CyclistActor` | 110 | `Cyclist` | 56 |
+| Running the city | `SimulationActor`, `PekkoSimulation`, `SnapshotCollector` | 191 | `VirtualThreadSimulation` | 101 |
+| `Main` | | 20 | | 18 |
+| **Total** | | **392** | | **195** |
+
+| | Pekko | Virtual threads |
+|---|---|---|
+| Methods | 33 | 13 |
+| Cognitive complexity, total | 20 | 22 |
+| Cognitive complexity, highest of one method | 7 | 10 |
+| Message types | 15 | 0 |
+
+The actor version is twice the code for the same logic: the decisions (total cognitive
+complexity) are about the same, but spread over 2,5 times as many methods, plus 15 message
+types. Per method the actors look simpler; the complexity is still there, between the methods:
+which message comes next, and what the actor has to remember until then. (PMD's statement
+count and cyclomatic complexity skip lambdas, where much of the Pekko code lives, so those two
+are left out.)
+
 **Conclusion.** On one machine, virtual threads are faster, smaller, quicker to start and easier
 to read: a cyclist is one method from top to bottom instead of three message handlers. Actors
 make some things impossible (deadlocks, sharing state by accident) and make supervision and
@@ -193,6 +220,7 @@ mvn -q -pl benchmarks exec:java "-Dexec.args=scaling"    # scaling (H3): memory 
 mvn -q -pl benchmarks exec:java "-Dexec.args=transfers"  # truck transfers (H4): two locks vs. a two-step Pekko truck
 mvn -q -pl benchmarks exec:java "-Dexec.args=faults"     # fault injection (H5): a station that crashes now and then
 mvn -q -pl benchmarks exec:java "-Dexec.args=charts"     # SVG charts in results/charts/, from the CSV files above
+mvn -q -pl sim-pekko,sim-vthreads pmd:pmd                # code complexity, to target/pmd.xml in each module
 java --sun-misc-unsafe-memory-access=allow -jar microbenchmarks/target/microbenchmarks.jar        # JMH (after mvn install): the cost of one operation
 java --sun-misc-unsafe-memory-access=allow -jar microbenchmarks/target/microbenchmarks.jar quick  # the same, shorter: a check that it works
 mvn -q -pl live-map exec:java                            # the live map: open http://localhost:8080
