@@ -1,9 +1,20 @@
 # Villo! bike-sharing simulation
 
-Compares two concurrency models on the same simulation:
-Apache Pekko actors vs. Java virtual threads.
+Villo! is the public bike-sharing system of Brussels, run by JCDecaux for the Brussels-Capital
+Region since 2009. It has about 340 stations spread over the city, each with a row of docks. You
+take a bike from a dock at one station, ride, and put it back in a free dock at any other
+station. Two things can go wrong: the station you start from has no bikes left, or the station
+you ride to has no free dock, and then you ride on to the next one.
 
-## Modules
+That happens most at rush hour, when many people ride to the same few stations at once: the
+centre fills up and the stations around it run empty. For a program, that is a concurrency
+problem: thousands of cyclists who want to change the same few bike counts at the same moment,
+and none of them may take a bike that is no longer there.
+
+This project simulates that city twice, with the 338 real stations, and compares two concurrency
+models on it: Apache Pekko actors vs. Java virtual threads.
+
+## Project structure
 
 | Module      | Contents |
 |-------------|----------|
@@ -13,6 +24,28 @@ Apache Pekko actors vs. Java virtual threads.
 | `benchmarks` | Measurements of both simulations: `BenchmarkMain` (picks the benchmark; throughput: rent and return operations per second, Pekko vs. virtual threads), `ThroughputRun` (one throughput run of one model), `ThroughputWorker` (the Pekko worker actor), `Latencies` (p50 and p99 per operation), `SimulationBenchmark` (both simulations, timed, to `results/1-simulation-*.csv`), `ContentionSweep` (H2: more and more returns to 3 or 1 hot spots), `Scaling` (H3: heap per riding cyclist), `TransferDemo` (H4: trucks moving bikes between two stations, to `results/5-transfer-demo.csv`), `FaultDemo` (H5: a station that crashes now and then, to `results/6-fault-demo.csv`), `Charts` (SVG charts from the CSV files, to `results/charts/`), `Csv` (writes the CSV files) |
 | `microbenchmarks` | JMH: the cost of one operation in isolation. `RentBenchmark` (one rent + return on one shared station: no lock, `synchronized`, a Pekko client actor, a blocking Pekko `ask`; at 1, 4 and 16 threads), `StartBenchmark` (starting one virtual thread vs. one actor), `JmhMain` (runs them, to `results/7-jmh-summary.csv`) |
 | `live-map` | The Pekko simulation without end, on a map of Brussels in the browser (Pekko HTTP, Pekko Streams, Leaflet): `LiveCity` (the guardian: the stations, new trips every tick, switches between uniform and rush hour, stations behind a crash switch, the latest state), `LiveMain` (the web server: the page, the stations as JSON, a WebSocket with the state 4 times a second, buttons for the scenario, a click to crash a station) |
+
+## Libraries and tools
+
+Everything outside the JDK that the project uses; the versions are set in the root `pom.xml`.
+
+| Library or tool | Version | Used in | What for |
+|---|---|---|---|
+| [Apache Pekko](https://pekko.apache.org/) Actor Typed | 1.6.0 | `sim-pekko`, `benchmarks`, `microbenchmarks`, `live-map` | the actors: stations, cyclists, the city, supervision |
+| Apache Pekko Persistence Typed | 1.6.0 | `sim-pekko`, `benchmarks` | `PersistentStationActor`: event sourcing |
+| Apache Pekko Stream Typed | 1.6.0 | `live-map` | the stream of states to the browser |
+| [Apache Pekko HTTP](https://pekko.apache.org/docs/pekko-http/current/) | 1.4.2 | `live-map` | the web server and the WebSocket |
+| [Logback](https://logback.qos.ch/) | 1.5.18 | `sim-pekko`, `sim-vthreads`, `live-map` | logging (Pekko logs through SLF4J) |
+| [JUnit 5](https://junit.org/) | 5.11.4 | every module | the tests |
+| Pekko Actor TestKit Typed, Persistence TestKit | 1.6.0 | tests, `benchmarks` | testing actors; an in-memory journal and snapshot store |
+| [JMH](https://github.com/openjdk/jmh) | 1.37 | `microbenchmarks` | the cost of one operation, measured properly |
+| [PMD](https://pmd.github.io/) | 7.30.0 | root `pom.xml` | code complexity (`pmd-complexity.xml`) |
+| [Leaflet](https://leafletjs.com/) | 1.9.4 | `live-map` (in the page, from unpkg.com) | the map in the browser |
+| [OpenStreetMap](https://www.openstreetmap.org/) | | `live-map` (in the page) | the map tiles |
+| [stations-villo-bruxelles-rbc](https://opendata.brussels.be/explore/dataset/stations-villo-bruxelles-rbc/) | | `domain` | the 338 Villo stations (CC BY 4.0) |
+
+Maven plugins: `exec-maven-plugin` (runs the main classes), `maven-shade-plugin` (the JMH jar),
+`maven-pmd-plugin`, and the standard compiler and surefire plugins.
 
 ## Scenarios
 
@@ -207,24 +240,23 @@ mvn clean install
 ## Run
 
 ```bash
-mvn install -DskipTests                                  # once, so sim-pekko finds domain
-mvn -q -pl sim-pekko exec:java                           # rush hour (the default)
+mvn install -DskipTests                                   # once, so sim-pekko finds domain
+mvn -q -pl sim-pekko exec:java "-Dexec.args=RUSH_HOUR"    # rush hour (the default)
 mvn -q -pl sim-pekko exec:java "-Dexec.args=UNIFORM"
-mvn -q -pl sim-vthreads exec:java                        # the same, with virtual threads
+mvn -q -pl sim-vthreads exec:java "-Dexec.args=RUSH_HOUR" # rush hour, with virtual threads
 mvn -q -pl sim-vthreads exec:java "-Dexec.args=UNIFORM"
-mvn -q -pl benchmarks exec:java "-Dexec.args=simulation" # both simulations, timed, CSV files in results/
-mvn -q -pl benchmarks exec:java                          # throughput benchmark (H1, H2), CSV files in results/
-mvn -q -pl benchmarks exec:java "-Dexec.args=throughput" # the same: the argument picks the benchmark
-mvn -q -pl benchmarks exec:java "-Dexec.args=sweep"      # contention sweep (H2): 0-100% of returns to 3 or 1 hot spots
-mvn -q -pl benchmarks exec:java "-Dexec.args=scaling"    # scaling (H3): memory per riding cyclist
-mvn -q -pl benchmarks exec:java "-Dexec.args=transfers"  # truck transfers (H4): two locks vs. a two-step Pekko truck
-mvn -q -pl benchmarks exec:java "-Dexec.args=faults"     # fault injection (H5): a station that crashes now and then
-mvn -q -pl benchmarks exec:java "-Dexec.args=charts"     # SVG charts in results/charts/, from the CSV files above
-mvn -q -pl sim-pekko,sim-vthreads pmd:pmd                # code complexity, to target/pmd.xml in each module
+mvn -q -pl benchmarks exec:java "-Dexec.args=simulation"  # both simulations, timed, CSV files in results/
+mvn -q -pl benchmarks exec:java "-Dexec.args=throughput"  # throughput benchmark (H1, H2), CSV files in results/
+mvn -q -pl benchmarks exec:java "-Dexec.args=sweep"       # contention sweep (H2): 0-100% of returns to 3 or 1 hot spots
+mvn -q -pl benchmarks exec:java "-Dexec.args=scaling"     # scaling (H3): memory per riding cyclist
+mvn -q -pl benchmarks exec:java "-Dexec.args=transfers"   # truck transfers (H4): two locks vs. a two-step Pekko truck
+mvn -q -pl benchmarks exec:java "-Dexec.args=faults"      # fault injection (H5): a station that crashes now and then
+mvn -q -pl benchmarks exec:java "-Dexec.args=charts"      # SVG charts in results/charts/, from the CSV files above
+mvn -q -pl sim-pekko,sim-vthreads pmd:pmd                 # code complexity, to target/pmd.xml in each module
 java --sun-misc-unsafe-memory-access=allow -jar microbenchmarks/target/microbenchmarks.jar        # JMH (after mvn install): the cost of one operation
 java --sun-misc-unsafe-memory-access=allow -jar microbenchmarks/target/microbenchmarks.jar quick  # the same, shorter: a check that it works
-mvn -q -pl live-map exec:java                            # the live map: open http://localhost:8080
-mvn -q -pl live-map exec:java "-Dexec.args=RUSH_HOUR"    # the same, starting with rush hour
+mvn -q -pl live-map exec:java                             # the live map: open http://localhost:8080
+mvn -q -pl live-map exec:java "-Dexec.args=RUSH_HOUR"     # the same, starting with rush hour
 ```
 
 While it runs, each version logs a progress line every 10 simulated minutes (about once a second),
