@@ -187,11 +187,6 @@ of each other:
 
 ![Empty stations](results/charts/1-empty-stations.svg)
 
-**A side result: which lock.** JMH, on platform threads, found `ReentrantLock` 4 times faster than
-`synchronized` under contention. In `LockedStation`, with virtual threads, it was the other way
-around: 25 to 50% less throughput in the contention sweep, and a p99 of about 1,8 ms instead of
-2 µs. A microbenchmark says what it measured, nothing more. (Why: see `LockedStation`.)
-
 **Code complexity.** The same simulation, the same rules, measured with PMD
 (`pmd-complexity.xml`); `PersistentStationActor` is left out, it has no counterpart in
 `sim-vthreads`. Lines: code without comments and blank lines. Cognitive complexity: how hard
@@ -252,7 +247,7 @@ mvn -q -pl benchmarks exec:java "-Dexec.args=scaling"     # scaling (H3): memory
 mvn -q -pl benchmarks exec:java "-Dexec.args=transfers"   # truck transfers (H4): two locks vs. a two-step Pekko truck
 mvn -q -pl benchmarks exec:java "-Dexec.args=faults"      # fault injection (H5): a station that crashes now and then
 mvn -q -pl benchmarks exec:java "-Dexec.args=charts"      # SVG charts in results/charts/, from the CSV files above
-mvn -q -pl sim-pekko,sim-vthreads pmd:pmd                 # code complexity, to target/pmd.xml in each module
+mvn -q -pl sim-pekko,sim-vthreads pmd:pmd exec:exec@pmd-reports  # code complexity, to target/pmd.xml in each module
 java --sun-misc-unsafe-memory-access=allow -jar microbenchmarks/target/microbenchmarks.jar        # JMH (after mvn install): the cost of one operation
 java --sun-misc-unsafe-memory-access=allow -jar microbenchmarks/target/microbenchmarks.jar quick  # the same, shorter: a check that it works
 mvn -q -pl live-map exec:java                             # the live map: open http://localhost:8080

@@ -1,5 +1,5 @@
 <?xml version="1.0"?>
-<!-- Code complexity of the two simulations: mvn -pl sim-pekko,sim-vthreads pmd:pmd
+<!-- Code complexity of the two simulations: mvn -q -pl sim-pekko,sim-vthreads pmd:pmd exec:exec@pmd-reports
      Every threshold is 1, so PMD reports a value for every method and class instead of only
      the ones over a limit. The report lands in each module's target/pmd.xml. -->
 <ruleset name="Complexity"

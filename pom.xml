@@ -126,8 +126,23 @@
                     <groupId>org.codehaus.mojo</groupId>
                     <artifactId>exec-maven-plugin</artifactId>
                     <version>3.5.0</version>
+                    <executions>
+                        <!-- After pmd:pmd: prints the module's report files, also with mvn -q
+                             (a separate java process, whose output Maven does not hide). -->
+                        <execution>
+                            <id>pmd-reports</id>
+                            <configuration>
+                                <executable>java</executable>
+                                <arguments>
+                                    <argument>${maven.multiModuleProjectDirectory}/PmdReports.java</argument>
+                                    <argument>${project.build.directory}</argument>
+                                </arguments>
+                            </configuration>
+                        </execution>
+                    </executions>
                 </plugin>
-                <!-- Measures code complexity: mvn -pl sim-pekko,sim-vthreads pmd:pmd (see pmd-complexity.xml) -->
+                <!-- Measures code complexity: mvn -q -pl sim-pekko,sim-vthreads pmd:pmd exec:exec@pmd-reports
+                     (see pmd-complexity.xml; exec:exec@pmd-reports prints the files it wrote) -->
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-pmd-plugin</artifactId>
