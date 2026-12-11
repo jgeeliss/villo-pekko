@@ -254,17 +254,19 @@ mvn -q -pl live-map exec:java                             # the live map: open h
 mvn -q -pl live-map exec:java "-Dexec.args=RUSH_HOUR"     # the same, starting with rush hour
 ```
 
-While it runs, each version logs a progress line every 10 simulated minutes (about once a second),
-starting with `pekko-sim` or `vthreads-sim`:
+**The two simulations** (`sim-pekko` and `sim-vthreads`, the first four commands) run the same
+morning: 338 stations, 6.500 trips over 3 hours, 600x faster than real time, so one run takes
+about 25-45 seconds. (6.500: as many trips per dock as 2.000 trips in the earlier generated
+city of 100 stations.) Run `mvn install` again after changing `domain` or `sim-pekko`: `-pl`
+builds only the module you name, and takes the other modules from their installed copy, not
+from the source.
+
+While a simulation runs, it logs a progress line every 10 simulated minutes (about once a
+second), starting with `pekko-sim` or `vthreads-sim`:
 
 ```
 12:00:08 pekko-sim 1h20m | started 2.544/6.500, riding 1.508, finished 1.036 | empty 91, full 13
 ```
-
-Default run: 338 stations, 6.500 trips over a 3-hour morning, 600x faster than real time,
-so one run takes about 25-45 seconds. (6.500: as many trips per dock as 2.000 trips in the
-earlier generated city of 100 stations.) Run `mvn install` again after changing `domain`:
-`-pl sim-pekko` uses the installed copy, not the source.
 
 The city is the 338 open Villo stations from
 [stations-villo-bruxelles-rbc](https://opendata.brussels.be/explore/dataset/stations-villo-bruxelles-rbc/)
